@@ -230,9 +230,9 @@ function BeltControls ({ legend = false }: { legend?: boolean }) {
 
 export function SolarPanel () {
   const state = toolbar.use()
-  const map = atlas.use()
+  const hidden = atlas.useKey('visible')
   return (
-    <div id="solarPanel" hidden={map.visible}>
+    <div id="solarPanel" hidden={hidden}>
       <div className="panel-header">
         <h1>Cosmos3D</h1>
         <p className="subtitle">Solar System · 8 planets · 465 moons</p>
@@ -569,7 +569,7 @@ function MotionControls () {
 }
 
 export function Explorer () {
-  if (loading.use().error) return <TextCatalogue />
+  if (loading.useKey('error')) return <TextCatalogue />
   return <>
     <Loading />
     <DisplayControls />

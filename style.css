@@ -93,7 +93,7 @@ body.grabbing canvas {
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  transition: opacity 0.5s ease;
+  transition: opacity 180ms ease;
 }
 
 .loading-content {

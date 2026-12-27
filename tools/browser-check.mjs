@@ -68,6 +68,10 @@ try {
     assert.match(await page.title(), expected)
   }
   await choose('Jupitr', /Jupiter/, true)
+  // Confirm that the detailed map eventually replaces its preview, including
+  // browsers that use the standard texture loader instead of the worker.
+  await page.waitForFunction(() => document.querySelector('#textureStatus')?.textContent === '')
+  assert.equal(await page.evaluate(() => document.getElementById('spaceCanvas').getContext('webgl2').getError()), 0)
   // Exercise the renderer through real browser input. The storm control
   // switches labels when the camera crosses 4× in either direction.
   await page.keyboard.press('h')

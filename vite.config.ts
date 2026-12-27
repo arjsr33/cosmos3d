@@ -62,7 +62,7 @@ export default defineConfig(async (): Promise<UserConfig> => {
         return [
           ...(positions ? [preload(positions, 'fetch')] : []),
           ...(font ? [preload(font, 'font')] : []),
-          ...['sun', 'earth', 'jupiter', 'saturn'].map(name => preload('textures/preview/' + name + '.webp', 'image'))
+          ...['sun', 'earth', 'jupiter', 'saturn'].map(name => preload('textures/preview/' + name + '.webp', 'fetch'))
         ]
       },
       async writeBundle ({ dir = 'dist' }, bundle) {

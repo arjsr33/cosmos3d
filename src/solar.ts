@@ -1,3 +1,4 @@
+import { detailMap } from './surface-textures.ts'
 import { sunlight, focus } from './view.ts'
 import type { Uniforms } from './bodies.ts'
 import { byId } from './dom.ts'
@@ -226,11 +227,12 @@ const Solar = (() => {
     const sameBand = view.source === source
     const files = [snapshot(source, frame)]
     if (!sameBand) files.push(...config.sides)
-    const loader = new THREE.TextureLoader()
     if (!sameBand) focus.update({ loading: 'Loading SDO…' })
     // Keep the previous observation until every new texture is available.
     const result = await Promise.all(files.map(file =>
-      loader.loadAsync(view.base + 'solar/' + file + '.webp').catch(() => null)
+      new Promise<THREE.Texture | null>(resolve => {
+        detailMap(view.base + 'solar/' + file + '.webp', resolve, () => resolve(null))
+      })
     ))
     const stale = view !== current || id !== view.request
     if (stale || result.includes(null)) {

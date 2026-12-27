@@ -14,9 +14,20 @@ export class FrameBudget {
   private count = 0
   private elapsed = 0
   private fast = 0
+  private slow = 0
+  resetWindow () {
+    this.count = this.elapsed = this.fast = this.slow = 0
+  }
+
   // Evaluate full windows of active frames. A pause, tab switch, or single
   // shader compilation should not make the resolution oscillate.
-  sample (ms: number) {
+  sample (ms: number, moving = false) {
+    // Canvas allocation itself can cost a frame. Discard partial windows
+    // when the viewport, camera or full-resolution textures are changing.
+    if (moving) {
+      this.resetWindow()
+      return false
+    }
     if (ms <= 0 || ms > 1000) return false
     this.count++
     this.elapsed += Math.min(ms, 125)
@@ -24,10 +35,11 @@ export class FrameBudget {
     const average = this.elapsed / this.count
     this.count = this.elapsed = 0
     this.fast = average < 19 ? this.fast + 1 : 0
-    if (average > 32 && this.level < 3) this.level++
+    this.slow = average > 32 ? this.slow + 1 : 0
+    if (this.slow >= 2 && this.level < 3) this.level++
     else if (this.fast >= 4 && this.level > 0) this.level--
     else return false
-    this.fast = 0
+    this.fast = this.slow = 0
     return true
   }
 }

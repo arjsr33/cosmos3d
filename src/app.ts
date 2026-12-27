@@ -16,6 +16,7 @@ import { byId } from './dom.ts'
 import * as THREE from 'three'
 import { Solar } from './solar.ts'
 import { Placement } from './placement.ts'
+import { uploads } from './surface-textures.ts'
 import { Surfaces } from './surfaces.ts'
 import { createDebris, createCometTail } from './debris.ts'
 import { SpaceRoutes } from './routes.ts'
@@ -115,6 +116,7 @@ function init () {
   // Our shaders, palettes and image samples already use display RGB. Keep
   // the same numeric values for built-in lines, rings and vertex colours.
   THREE.ColorManagement.enabled = false
+  uploads.maxTextureSize = renderer.capabilities.maxTextureSize
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.setClearColor(0x000000, 0)
   resizeViewport()
@@ -231,7 +233,7 @@ function hideLoadingScreen () {
   setTimeout(() => {
     loading.update({ done: true })
     registerCache()
-  }, 500)
+  }, reducedMotion.matches ? 0 : 180)
 }
 
 function mountLabels () {
@@ -242,15 +244,24 @@ function mountLabels () {
   }))
 }
 
+// Orbit paths with the same appearance can reuse uniforms and render state.
+const orbitMaterials = new Map<string, THREE.LineBasicMaterial>()
+
 // Keep clocks and routes for every moon. Allocate its render resources
 // only on the first visit to a system that displays it.
 function createBodyGraphics (state: SolarBody) {
   const { data, minor } = state
   const mesh = Surfaces.create(data)
-  const path = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({
-    color: minor ? data.color : 0x8496ba, transparent: true,
-    opacity: data.type === 'Dwarf planet' ? 0.21 : 0.4, depthWrite: false
-  }))
+  const opacity = data.simplified ? (state.host?.dense ? 0.035 : 0.17)
+    : data.type === 'Dwarf planet' ? 0.21 : 0.4
+  const color = minor ? data.color : 0x8496ba
+  const key = color + '/' + opacity
+  let material = orbitMaterials.get(key)
+  if (!material) {
+    material = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
+    orbitMaterials.set(key, material)
+  }
+  const path = new THREE.LineLoop(new THREE.BufferGeometry(), material)
   const trailGeometry = new THREE.BufferGeometry()
   const positions = new THREE.BufferAttribute(new Float32Array(trailLength * 3), 3)
   positions.setUsage(THREE.DynamicDrawUsage)
@@ -362,7 +373,6 @@ function setOrbitScale () {
       const segments = data.simplified ? 96 : 512
       const points = new Float32Array(segments * 3)
       for (let j = 0; j < segments; j++) points.set(orbit.point(2 * Math.PI * j / segments, planet.axis), j * 3)
-      path.material.opacity = data.simplified && planet.host?.dense ? 0.035 : data.simplified ? 0.17 : path.material.opacity
       path.geometry.dispose()
       path.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(points, 3))
       planet.plottedOrbit = orbit
@@ -741,7 +751,6 @@ function setupControls () {
     if (host) browseSystem(host)
     else spaceNav.go(solarRoutes.groups.get(bodyGroup.value) || solarRoutes.system)
   }
-  browseCatalog()
   actions.datePicker = () => { pendingDate = true }
   actions.dateForm = () => {
     if (!isPaused) togglePause()
@@ -819,7 +828,10 @@ function setupEventListeners () {
 
   document.addEventListener('visibilitychange', () => clock.reset())
 
-  renderer.domElement.addEventListener('webglcontextrestored', () => clock.reset())
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    uploads.restore()
+    clock.reset()
+  })
 
   // The canvas also changes size when the panel is toggled.
   new ResizeObserver(resizeViewport).observe(byId('viewport'))
@@ -1411,11 +1423,11 @@ function updateOrbitTrail (planet: SolarBody) {
   geometry.setDrawRange(0, count + 1)
 }
 
-function setResolution () {
+function setResolution (resized = false) {
   const { x: w, y: h } = viewportSize
   const ratio = pixelRatio(w, h, devicePixelRatio || 1, quality, frameBudget.level)
-  if (Math.abs(ratio - renderer.getPixelRatio()) < .005) return
-  renderer.setPixelRatio(ratio)
+  if (!resized && Math.abs(ratio - renderer.getPixelRatio()) < .005) return
+  renderer.setDrawingBufferSize(w, h, ratio)
   debris?.resolution(ratio)
   voyage?.resize()
 }
@@ -1423,28 +1435,39 @@ function setResolution () {
 function resizeViewport () {
   const { clientWidth: width, clientHeight: height } = renderer.domElement
   if (!width || !height) return
+  // ResizeObserver also delivers an initial notification after the first paint.
+  if (width === viewportSize.x && height === viewportSize.y) {
+    setResolution()
+    return
+  }
+  frameBudget.resetWindow()
   viewportSize.set(width, height)
   hideTooltip()
   camera.aspect = width / height
   camera.zoom = Math.min(1, camera.aspect)
   camera.updateProjectionMatrix()
-  setResolution()
-  renderer.setSize(width, height, false)
-  voyage?.resize()
+  setResolution(true)
   updateCameraPosition()
 }
 
 const overlays = document.getElementsByClassName('cosmos-dialog') as HTMLCollectionOf<HTMLDialogElement>
 
-function animate () {
+function animate (timestamp?: number) {
   requestAnimationFrame(animate)
 
-  clock.update()
-  const seconds = clock.getDelta()
+  // Use the display clock for zoom easing. A timer reset can occur after
+  // the current frame's timestamp (for example on a tab switch).
+  clock.update(timestamp)
+  const seconds = Math.max(0, clock.getDelta())
   if (document.hidden) return
   for (let i = 0; i < overlays.length; i++) if (overlays[i].open) return
   applyZoomInput()
-  if (quality === 'auto' && frameBudget.sample(seconds * 1000)) setResolution()
+  if (quality === 'auto' && loading.read().done) {
+    const moving = !!flight || cameraAnimation !== null || zoomTarget !== null ||
+      !!inspection && (inspection.progress < 1 || inspection.zoomGoal != null || !!inspection.transition)
+    if (frameBudget.sample(seconds * 1000, moving || uploads.busy)) setResolution()
+  }
+  uploads.step(renderer)
   if (voyage?.active) {
     voyage.draw(seconds)
     return

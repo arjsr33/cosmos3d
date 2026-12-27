@@ -1,3 +1,4 @@
+import { detailMap } from './surface-textures.ts'
 import { surfaceLevel } from './detail.ts'
 import type { Surface, BodyData, Uniforms } from './bodies.ts'
 import { focus } from './view.ts'
@@ -18,6 +19,31 @@ interface Detail {
 const Surfaces = (() => {
   const base = 'textures/'
   const loader = new THREE.TextureLoader()
+  // Decode the small overview images asynchronously. Uploading an undecoded
+  // HTML image makes the first WebGL frame pay for every preview at once.
+  const bitmaps = typeof createImageBitmap === 'function' ? new THREE.ImageBitmapLoader()
+    .setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }) : undefined
+  function preview (url: string) {
+    if (!bitmaps) return loader.load(url)
+    const texture = new THREE.Texture()
+    let disposed = false
+    texture.addEventListener('dispose', () => {
+      disposed = true
+      if (texture.image instanceof ImageBitmap) texture.image.close()
+    })
+    bitmaps.load(url, bitmap => {
+      if (disposed) return bitmap.close()
+      texture.image = bitmap
+      texture.needsUpdate = true
+    }, undefined, () => {
+      if (disposed) return
+      new THREE.ImageLoader().load(url, image => {
+        texture.image = image
+        texture.needsUpdate = true
+      })
+    })
+    return texture
+  }
   const sphere = new THREE.SphereGeometry(1, 48, 32)
   const smallMoon = new THREE.SphereGeometry(1, 10, 7)
   const globe = new THREE.SphereGeometry(1, 192, 128)
@@ -25,7 +51,8 @@ const Surfaces = (() => {
   let detailed: Detail | null = null
 
   function map (path: string, ready?: (texture:THREE.Texture)=>void, failed?: ()=>void) {
-    const texture = loader.load(base + path, ready, undefined, failed)
+    const texture = ready ? detailMap(base + path, ready, failed)
+      : path.startsWith('preview/') ? preview(base + path) : loader.load(base + path)
     texture.wrapS = THREE.RepeatWrapping
     texture.anisotropy = 4
     return texture
@@ -499,7 +526,7 @@ const Surfaces = (() => {
     if (mesh.name === 'Jupiter') {
       // A missing Galileo tile falls back to the base map's own storm.
       const view = detailed
-      view.stormMap = loader.load(base + 'jupiter-grs.jpg', loaded => {
+      view.stormMap = detailMap(base + 'jupiter-grs.jpg', loaded => {
         if (view !== detailed) return
         uniforms.stormMap.value = loaded
         uniforms.hasStormMap.value = true

@@ -1,0 +1,62 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Box2, DataTexture, Vector2, type Texture, type WebGLRenderer } from 'three'
+import { SurfaceUploads } from '../src/surface-textures.ts'
+
+test('a large surface swaps only after all RGBA rows were copied and the last strip built mipmaps', () => {
+  const uploads = new SurfaceUploads()
+  const map = new DataTexture()
+  const width = 4096, height = 267
+  const pixels = new Uint8Array(width * height * 4)
+  const received: number[] = []
+  let ready = false
+  const renderer: Pick<WebGLRenderer, 'copyTextureToTexture'> = {
+    copyTextureToTexture (src, dst, region, offset) {
+      assert.ok(region instanceof Box2 && offset instanceof Vector2)
+      assert.equal(dst, map)
+      assert.equal(map.source.dataReady, false)
+      assert.equal((src as DataTexture).image.data, pixels)
+      assert.equal(region.min.x, 0)
+      assert.equal(region.max.x, width)
+      assert.equal(region.min.y, received.at(-1) ?? 0)
+      assert.deepEqual(offset.toArray(), region.min.toArray())
+      assert.ok((region.max.y - region.min.y) * width * 4 <= 2 * 1024 * 1024)
+      assert.equal(dst.mipmapsAutoUpdate, region.max.y === height)
+      received.push(region.max.y)
+    }
+  }
+  uploads.add(map, { width, height, pixels }, t => {
+    assert.equal(t, map)
+    assert.equal(t.source.dataReady, true)
+    assert.equal(received.at(-1), height)
+    ready = true
+  })
+  uploads.step(renderer)
+  assert.equal(ready, false)
+  assert.deepEqual(received, [128])
+  received.length = 0
+  uploads.restore()
+  for (let i = 0; i < 3; i++) uploads.step(renderer)
+  assert.deepEqual(received, [128, 256, 267])
+  assert.ok(ready)
+  assert.equal(uploads.busy, false)
+})
+
+test('leaving a surface cancels its remaining strips and lets the next texture finish', () => {
+  const uploads = new SurfaceUploads()
+  const first = new DataTexture()
+  const next = new DataTexture()
+  const submitted: Texture[] = []
+  const renderer: Pick<WebGLRenderer, 'copyTextureToTexture'> = {
+    copyTextureToTexture (_, to) { submitted.push(to) }
+  }
+  uploads.add(first, { width: 2048, height: 512, pixels: new Uint8Array(4194304) }, () => assert.fail('stale map'))
+  let ready = false
+  uploads.add(next, { width: 1, height: 1, pixels: new Uint8Array(4) }, () => { ready = true })
+  uploads.step(renderer)
+  assert.equal(submitted.length, 1)
+  first.dispose()
+  uploads.step(renderer)
+  assert.equal(ready, true)
+  assert.deepEqual(submitted, [first, next])
+})

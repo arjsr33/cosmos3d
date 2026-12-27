@@ -71,3 +71,21 @@ test('zoom is continuous across input devices and similar at different refresh r
   assert.ok(Math.abs(at(30) - at(120)) < 1e-10)
   assert.ok(at(60) < 8 && at(60) > 7)
 })
+
+test('automatic quality ignores isolated startup stalls and keeps the buffer fixed through zoom', () => {
+  const budget = new FrameBudget()
+  const frames = (count: number, ms: number, moving = false) => {
+    let changes = 0
+    for (let i = 0; i < count; i++) if (budget.sample(ms, moving)) changes++
+    return changes
+  }
+  assert.equal(frames(18, 50), 0)
+  assert.equal(frames(55, 1000 / 60), 0)
+  assert.equal(frames(180, 60, true), 0)
+  assert.equal(budget.level, 0)
+  assert.equal(frames(36, 50), 1)
+  assert.equal(budget.level, 1)
+  assert.equal(frames(300, 16, true), 0)
+  assert.equal(frames(240, 16), 1)
+  assert.equal(budget.level, 0)
+})
