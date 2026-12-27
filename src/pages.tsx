@@ -20,10 +20,13 @@ function Email ({ to }: { to: 'contact' | 'privacy' | 'security' }) {
   return <a href={'mailto:' + address}>{address}</a>
 }
 
+const mission = 'Cosmos3D is a non-commercial astronomy project. Our goal is to build a detailed 3D model of the observable universe that anyone can explore and learn from.'
+
 function About () {
   return <>
-    <p>Start at Earth, visit a moon of Saturn or trace our place in the cosmic web. Cosmos3D is a personal, non-commercial astronomy project maintained in India by Arjun K.</p>
-    <h3>Contact the maintainer</h3>
+    <p>{mission}</p>
+    <p>Start on Earth, visit a moon of Saturn or zoom out to see where the Milky Way fits into the cosmic web.</p>
+    <h3>Contact Cosmos3D</h3>
     <dl>
       <dt>Questions, feedback and accessibility</dt><dd><Email to="contact" /></dd>
       <dt>Privacy and personal data requests</dt><dd><Email to="privacy" /></dd>
@@ -49,21 +52,17 @@ function About () {
 
 function Privacy () {
   return <>
-    <p>Effective 27 December 2026 · Cosmos3D is a personal educational project run by Arjun K in India. This policy covers cosmos3d.org, www.cosmos3d.org and the GitHub Pages mirror.</p>
-    <p>Email <Email to="privacy" /> with privacy questions, complaints or requests to access, correct or erase personal information. Please keep personal details out of public GitHub issues.</p>
-    <h3>What happens during a visit</h3>
-    <p>You can explore without an account. The application does not request your physical location, sell personal information, serve advertising or set tracking cookies. It performs searches and renders scenes on your device. Search text is not sent to a search service.</p>
-    <p>Cloudflare delivers the custom domains. GitHub serves the mirror and records IP addresses for security. Hosting providers receive network and request information such as your IP address, browser, requested files and time. They may keep security logs or use security cookies. Asset requests can indicate which content you opened.</p>
-    <p>On the custom domains, Cloudflare can add a <a href="https://developers.cloudflare.com/web-analytics/data-metrics/data-origin-and-collection/">Web Analytics beacon</a> to measure page visits, loading times and responsiveness. The browser sends these measurements to Cloudflare. The beacon is separate from the explorer’s local search and history.</p>
-    <p>Some galaxy views request images directly from <a href="https://cds.unistra.fr/">CDS</a>, <a href="https://www.legacysurvey.org/">Legacy Surveys</a> or <a href="https://www.sdss.org/">SDSS</a>. These services receive your IP address and the astronomical coordinates requested. Links to external sites open under their own policies.</p>
-    <h3>On your device</h3>
-    <p>Local storage remembers graphics preferences and up to six recent destinations. Choose <strong>Clear recent</strong> in search to erase those destinations. IndexedDB stores public search catalogues. Browser caches and a service worker store files for faster loading and offline use. These remain until replaced, cleared or evicted. Clearing site data in your browser removes them for that address. Blocking storage may reduce offline functionality.</p>
-    <h3>Messages and contributions</h3>
-    <p>All three project email addresses reach the maintainer’s mailbox hosted by Zoho Mail. The maintainer uses your email address, message and attachments to respond, fix problems or handle requests. Correspondence is kept while needed for that work or legal obligations. Send only what is needed for your request. Public issues and contributions on GitHub can remain in repository history.</p>
-    <p>Service providers may process information outside India. Their own retention and transfer terms apply. See the privacy policies of <a href="https://www.zoho.com/privacy.html">Zoho</a>, <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> and <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a>.</p>
-    <h3>Children and your choices</h3>
-    <p>The explorer does not ask children for personal details. Children should ask an adult before contacting the project or posting publicly. Parents and guardians may contact the maintainer about information a child has shared.</p>
-    <p>Changes to this policy will be published here with a new effective date.</p>
+    <p>Effective 27 December 2026</p>
+    <p>{mission}</p>
+    <h3>When you explore</h3>
+    <p>You can explore without an account. Searches run on your device. Cosmos3D does not ask for your location, sell your information, show ads or use tracking cookies.</p>
+    <p>To load and protect the site, service providers receive your IP address, browser details, the files you request and the time of each request. They may keep security logs or use security cookies. We may also measure visits, loading times and how quickly the site responds.</p>
+    <p>Some galaxy views load images from external archives. Those archives receive your IP address and the coordinates of the part of the sky you’re viewing. Service providers may process data in other countries.</p>
+    <h3>What your browser saves</h3>
+    <p>Your browser saves graphics preferences, up to six recent destinations, search catalogues and files for offline use. Choose <strong>Clear recent</strong> in search to remove your recent destinations. Clear site data in your browser to remove everything stored by the site on that device.</p>
+    <h3>Contact and privacy requests</h3>
+    <p>If you email us, we use your address, message and attachments to respond or resolve the issue. We keep them only as long as needed for that purpose or as required by law. Public posts and contributions can remain visible, so leave private details out of them.</p>
+    <p>Email <Email to="privacy" /> to ask a question, raise a concern or request access, correction or deletion of your information. Parents and guardians can also contact us about information a child has shared.</p>
   </>
 }
 
@@ -95,7 +94,7 @@ export function ProjectLinks () {
   return <footer className="project-links" aria-label="Project information">
     <a href="#/about">About</a><a href="#/privacy">Privacy</a>
     <a href="#/accessibility">Accessibility</a><a href="#/contribute">Contribute</a>
-    <a href={repository}>GitHub ↗</a>
+    <a href={repository}>Source code ↗</a>
   </footer>
 }
 

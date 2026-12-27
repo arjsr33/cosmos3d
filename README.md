@@ -2,7 +2,7 @@
 
 [Explore cosmos3d.org](https://cosmos3d.org/) · [Text catalogue](https://cosmos3d.org/?mode=text) · [GitHub Pages mirror](https://arjsr33.github.io/cosmos3d/) · [Contribute](CONTRIBUTING.md)
 
-Cosmos3D is a free, non-commercial astronomy project maintained in India. Explore the Solar System, follow a star into another galaxy or zoom out to the cosmic microwave background. It runs in the browser without a user account.
+Cosmos3D is a free, non-commercial astronomy project. Our goal is to build a detailed 3D model of the observable universe that anyone can explore and learn from. Start in the Solar System and zoom out to the cosmic microwave background, right in your browser without an account.
 
 [![Cosmos3D with the Solar System and orbit controls](public/preview.png)](https://cosmos3d.org/)
 
