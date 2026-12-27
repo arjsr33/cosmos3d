@@ -74,7 +74,7 @@ export function Article ({ section }: { section: Section }) {
     <p>Use the <a href="./?mode=text">text catalogue</a> to browse names, types, aliases and available distances without WebGL. It opens automatically when the 3D renderer cannot start.</p>
     <p>Press / to search by name or catalogue ID. Choose a type to browse a list. Use the arrow keys and Enter to visit a result. Tab moves between links and controls. Escape closes a dialog or steps back from an object.</p>
     <p>Use + and − to zoom, H for controls, F for fullscreen and Space for orbital playback. The Solar System offers camera presets on 1, 2 and 3. Press R to reset. Shortcuts are inactive in search fields.</p>
-    <p>Use Reduce motion to limit animated flights. Pause motion stops automatic scene movement. Open Info or Position &amp; sources for written facts, estimates and references. WebGL is required for the 3D view.</p>
+    <p>Use Reduce motion to limit animated flights. Pause motion stops automatic scene movement. Open Info or Position &amp; sources for written facts, estimates and references. The 3D view requires WebGL 2.</p>
     <h3>Accessibility support</h3>
     <p>To report a barrier or request an alternative format, email <Email to="contact" />. You can also open a <a href={repository + '/issues/new'}>public accessibility issue</a>. Sharing the page, device and task helps us reproduce the issue.</p>
   </>

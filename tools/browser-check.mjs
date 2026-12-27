@@ -12,6 +12,9 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce', hasTouch: true })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error' && /THREE\.|WebGL|GL_INVALID|shader error/i.test(message.text())) errors.push(message.text())
+  })
   page.setDefaultTimeout(60000)
   async function audit (label) {
     await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') })
@@ -65,6 +68,28 @@ try {
     assert.match(await page.title(), expected)
   }
   await choose('Jupitr', /Jupiter/, true)
+  // Exercise the renderer through real browser input. The storm control
+  // switches labels when the camera crosses 4× in either direction.
+  await page.keyboard.press('h')
+  const canvas = page.locator('#spaceCanvas')
+  const bounds = await canvas.boundingBox()
+  const x = Math.round(bounds.x + bounds.width / 2)
+  const y = Math.round(bounds.y + bounds.height / 2)
+  const touch = await page.context().newCDPSession(page)
+  const fingers = distance => [{ id: 1, x: x - distance, y }, { id: 2, x: x + distance, y }]
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(18) })
+  for (const distance of [35, 60, 99]) {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(distance) })
+  }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.waitForFunction(() => document.querySelector('#stormFocus')?.textContent === 'Full Jupiter')
+  await page.mouse.move(x, y)
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 150)
+  await page.waitForFunction(() => document.querySelector('#stormFocus')?.textContent === 'Great Red Spot')
+  assert.match(page.url(), /\/planets\/jupiter$/)
+  await touch.detach()
+  await page.keyboard.press('h')
+  console.log('Jupiter pinch in and wheel out passed')
   await choose('Titan', /Titan/)
   await page.getByRole('link', { name: 'Privacy', exact: true }).click()
   await page.locator('dialog[open] #page-title').waitFor()
@@ -88,6 +113,21 @@ try {
   await page.locator('#find-space').click()
   await page.locator('#universal-query').fill('Titan')
   await page.locator('#sky-option-0 strong').filter({ hasText: /^Titan$/ }).waitFor()
+  await page.context().setOffline(false)
+  // Shared links must still resolve without a WebGL 2 context.
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (name, ...options) {
+      if (name === 'webgl2') return null
+      return getContext.call(this, name, ...options)
+    }
+  })
+  await page.goto(url + '#/milky-way/solar-system/planets/saturn/moons/titan')
+  await page.getByRole('heading', { name: 'Titan', exact: true }).waitFor()
+  await page.goto(url + '#/local-group/andromeda')
+  await page.getByRole('heading', { name: 'Andromeda', exact: true }).waitFor()
+  await page.goBack()
+  await page.getByRole('heading', { name: 'Titan', exact: true }).waitFor()
   assert.deepEqual(errors, [])
   console.log('Keyboard, mobile, route restoration and offline catalogue passed')
 } finally {

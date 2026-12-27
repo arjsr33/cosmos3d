@@ -240,8 +240,12 @@ function createSurveyMap (world: AtlasNode, nearby: AtlasNode, invalidate: ()=>v
         buffer.set(rows)
         geometry.setIndex(index)
         geometry.setDrawRange(0, rows.length)
-        index.updateRange.count = rows.length
-        index.needsUpdate = rows.length > 0
+        // This prefix replaces the previous selection, even before a paint.
+        index.clearUpdateRanges()
+        if (rows.length) {
+          index.addUpdateRange(0, rows.length)
+          index.needsUpdate = true
+        }
       }
     }
   }
@@ -290,8 +294,8 @@ function createSurveyMap (world: AtlasNode, nearby: AtlasNode, invalidate: ()=>v
         if (active !== slice) return
         if (first < last) {
           const attr = galaxies.graphic.geometry.getAttribute('position') as THREE.BufferAttribute
-          attr.updateRange.offset = first
-          attr.updateRange.count = last - first
+          // Tile batches can complete between draws. Keep all pending ranges.
+          attr.addUpdateRange(first, last - first)
           attr.needsUpdate = true
           first = points.length
           last = 0

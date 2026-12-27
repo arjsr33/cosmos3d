@@ -62,8 +62,7 @@ function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixel
   volume.boundingSphere = new THREE.Sphere(new THREE.Vector3(), width)
   fillDust({ width, start: previewCount, count: total - previewCount }, extra => {
     points.set(extra, previewCount * 3)
-    positions3D.updateRange.offset = previewCount * 3
-    positions3D.updateRange.count = extra.length
+    positions3D.addUpdateRange(previewCount * 3, extra.length)
     positions3D.needsUpdate = true
     volume.setDrawRange(0, total)
     invalidate()

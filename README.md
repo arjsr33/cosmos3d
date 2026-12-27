@@ -10,7 +10,7 @@ Cosmos3D is a free, non-commercial astronomy project. Our goal is to build a det
 
 Press **/** or select **Search the universe**. Try **Titan**, **Sgr A***, **M31**, a PGC number or **CMB**. Filter by object type, use the arrow keys and press Enter. Recent destinations stay on your device. **Clear recent** removes them.
 
-The catalogue lists individually addressable destinations. Survey point clouds, decorative stars and belt particles are rendered collectively. The text catalogue works without WebGL. See [accessibility](https://cosmos3d.org/accessibility/) and [privacy](https://cosmos3d.org/privacy/).
+The catalogue lists individually addressable destinations. Survey point clouds, decorative stars and belt particles are rendered collectively. The 3D view requires WebGL 2. The text catalogue works without WebGL. See [accessibility](https://cosmos3d.org/accessibility/) and [privacy](https://cosmos3d.org/privacy/).
 
 | Action | Controls |
 | --- | --- |
