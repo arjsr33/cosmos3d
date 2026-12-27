@@ -3,11 +3,35 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Explorer, GalaxyPanel, InspectionTools, SolarPanel, Viewport } from '../src/explorer.tsx'
+import { Article, repository, sections, type Section } from '../src/pages.tsx'
 import { atlas, belts, focus, model, system, toolbar } from '../src/view.ts'
 
 function render (component: () => React.JSX.Element) {
   return renderToStaticMarkup(createElement(component))
 }
+
+test('project pages share the educational mission and privacy directs requests only to the project inbox', () => {
+  const privacy = renderToStaticMarkup(createElement(Article, { section: 'privacy' }))
+  const about = renderToStaticMarkup(createElement(Article, { section: 'about' }))
+  for (const page of [about, privacy]) {
+    assert.match(page, /non-commercial astronomy project/)
+    assert.match(page, /3D model of the observable universe/)
+  }
+  assert.match(privacy, /Clear recent/)
+  assert.deepEqual(Array.from(privacy.matchAll(/href="([^"]+)"/g), m => m[1]), ['mailto:privacy@cosmos3d.org'])
+})
+
+test('project pages keep the repository owner in link targets only', () => {
+  const owner = new URL(repository).pathname.split('/')[1]
+  for (const section of Object.keys(sections) as Section[]) {
+    const page = renderToStaticMarkup(createElement(Article, { section }))
+    const text = page.replace(/<[^>]*>/g, '')
+    assert.ok(!text.includes(owner), section)
+    if (section === 'contribute' || section === 'about') {
+      assert.ok(page.includes(`href="${repository}"`))
+    }
+  }
+})
 
 test('the React shell exposes one canvas and unique controls for the renderer', () => {
   const html = render(Explorer)

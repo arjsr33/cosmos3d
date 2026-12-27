@@ -5,7 +5,7 @@ A correction to an object name, a keyboard test or a better citation is as usefu
 1. Fork the repository, clone your fork and create a topic branch from current main.
 2. Follow [local setup](README.md#run-locally) and [project conventions](AGENTS.md).
 3. Add a regression test or reproducible manual check. Compare interactions on a narrow touch screen and a desktop. Report the browser and any untested hardware.
-4. Run the checks in the README. Open a pull request targeting `arjsr33/cosmos3d:main` with your summary, evidence and test results. A maintainer reviews contributions. New commits dismiss stale approvals. Resolve discussions and keep the branch current.
+4. Run the checks in the README. Open a pull request against the project's `main` branch with your summary, evidence and test results. A maintainer reviews contributions. New commits dismiss stale approvals. Resolve discussions and keep the branch current.
 
 ## Science and artwork
 
@@ -13,4 +13,8 @@ Give authors, catalogue edition or observation date, source URL or DOI, coordina
 
 Original code contributions are licensed under the project’s [MIT licence](LICENSE). Document separate third-party terms in [ATTRIBUTION.md](ATTRIBUTION.md). Keep private correspondence, local planning files, API keys and personal information out of issues and commits.
 
-Please follow the [code of conduct](CODE_OF_CONDUCT.md). Use [private reporting](SECURITY.md) for security concerns.
+## Contact the maintainer
+
+Please follow the [code of conduct](CODE_OF_CONDUCT.md). Email [contact@cosmos3d.org](mailto:contact@cosmos3d.org) for contribution questions or accessibility support. Send privacy requests to [privacy@cosmos3d.org](mailto:privacy@cosmos3d.org).
+
+For security concerns, email [security@cosmos3d.org](mailto:security@cosmos3d.org) or use [private reporting on GitHub](SECURITY.md). Keep vulnerability details out of public issues and pull requests.

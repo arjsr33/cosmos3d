@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 // The compiler injects the release identifier. Scope cache names by site
-// path as several Pages projects can share one origin.
+// path as several sites can share one origin.
 declare const revision: string
 declare const shell: string[]
 const worker = self as unknown as ServiceWorkerGlobalScope
@@ -40,7 +40,10 @@ worker.addEventListener('fetch', event => {
     return
   }
   if (shell.includes(relative) && relative !== 'index.html') {
-    event.respondWith(caches.match(request, { cacheName: store }).then(r => r || fetch(request), () => fetch(request)))
+    // Precache uses a synthetic request. A browser module fetch may include
+    // Origin even on the same host. Only these build-listed static files are
+    // identical for every client, regardless of the server's Vary header.
+    event.respondWith(caches.match(request, { cacheName: store, ignoreVary: true }).then(r => r || fetch(request), () => fetch(request)))
     return
   }
   // The search worker already retains its own catalogue in IndexedDB.
