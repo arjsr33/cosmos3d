@@ -283,6 +283,8 @@ const Surfaces = (() => {
     }
     const material = new THREE.MeshBasicMaterial({
       map: map('saturn-ring.png'),
+      // A flat annulus has no overlapping front and back layers.
+      forceSinglePass: true,
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide
@@ -315,14 +317,14 @@ const Surfaces = (() => {
     // Ortiz et al. (2017). Radius 2287 km, width about 70 km.
     const geometry = new THREE.RingGeometry((2287 - 35) / 1161, (2287 + 35) / 1161, 256)
     const ring = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-      color: 0xc2bdb5, transparent: true, opacity: 0.48,
+      color: 0xc2bdb5, transparent: true, opacity: 0.48, forceSinglePass: true,
       side: THREE.DoubleSide, depthWrite: false
     }))
     ring.rotation.x = Math.PI / 2
     return ring
   }
 
-  function create (data: BodyData) {
+  function create (data: BodyData): Surface {
     // Defer moon maps and shape buffers until their system becomes visible.
     const earth = data.name === 'Earth'
     const [midpoint, contrast, chroma] = data.look.levels || [0, 1, 1]
@@ -358,16 +360,15 @@ const Surfaces = (() => {
     if (['Nix', 'Phoebe', 'Haumea'].includes(data.name)) defines[data.name.toUpperCase()] = 1
     const geometry = data.simplified ? smallMoon : data.procedural && !data.model ? rock(data) : sphere
     const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-      vertexShader, fragmentShader, uniforms, defines, extensions: { derivatives: !!data.procedural }
+      vertexShader, fragmentShader, uniforms, defines
     }))
     mesh.name = data.name
-    mesh.userData = data
     if (data.name === 'Titan') mesh.add(titanAtmosphere())
     if (data.name === 'Saturn' || data.name === 'Haumea') {
       data.ringSize = data.name === 'Saturn' ? 2.2 : 2.05
       mesh.add(data.name === 'Saturn' ? saturnRings() : haumeaRing())
     }
-    return mesh as Surface
+    return Object.assign(mesh, { userData: data })
   }
 
   function titanView (infrared: boolean) {

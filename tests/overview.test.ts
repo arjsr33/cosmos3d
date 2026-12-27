@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { statSync } from 'node:fs'
-import { Texture, TextureLoader } from 'three'
+import { DoubleSide, Mesh, Texture, TextureLoader } from 'three'
+import { planetData } from '../src/planets.ts'
 import { Appearance } from '../src/appearance.ts'
 import { Surfaces } from '../src/surfaces.ts'
 
@@ -74,4 +75,30 @@ test('zoom retains the preview and reuses the approaching map at inspection', t 
   Surfaces.approach()
   finish()
   assert.equal(layer.value, preview)
+})
+
+test('Saturn keeps the full globe and two-sided ring map during close zoom', t => {
+  t.mock.method(TextureLoader.prototype, 'load', (file: string) => {
+    const texture = new Texture()
+    texture.name = file
+    return texture
+  })
+  const data = Appearance.apply(planetData.find(body => body.name === 'Saturn')!)
+  const saturn = Surfaces.create(data)
+  assert.equal(saturn.userData, data)
+  Surfaces.prepare(saturn)
+  const ring = saturn.children[0]
+  assert.ok(ring instanceof Mesh)
+  assert.equal(ring.material.side, DoubleSide)
+  assert.equal(ring.material.forceSinglePass, true)
+  assert.equal(ring.material.map.name, 'textures/saturn-ring.png')
+  const uv = ring.geometry.getAttribute('uv')
+  assert.ok(Math.abs(uv.getX(0)) < 1e-5)
+  assert.ok(Math.abs(uv.getX(uv.count - 1) - 1) < 1e-5)
+  const overview = saturn.geometry
+  Surfaces.inspect(saturn)
+  assert.ok(saturn.geometry.getAttribute('position').count >= 193 * 129)
+  assert.equal(ring.parent, saturn)
+  Surfaces.inspect(null)
+  assert.equal(saturn.geometry, overview)
 })

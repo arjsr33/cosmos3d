@@ -38,7 +38,7 @@ let quality: Quality = 'auto'
 let frameBudget = new FrameBudget()
 const positionFiles = import.meta.glob<string>('/.generated/de440-*.bin', { query: '?url', import: 'default', eager: true })
 let scene: THREE.Scene, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer
-let sun: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>, clock: THREE.Clock
+let sun: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>, clock: THREE.Timer
 const planets: SolarBody[] = []
 const bodies: SolarBody[] = []
 // The Sun has no heliocentric orbit. Include it in browsing and inspection
@@ -87,7 +87,10 @@ let inspection: Inspection | null = null
 function init () {
   Placement.render(byId('solarPlacement'), Placement.overview())
   try {
-    renderer = new THREE.WebGLRenderer({ canvas: document.querySelector<HTMLCanvasElement>('#spaceCanvas')!, antialias: true, alpha: true })
+    const canvas = byId('spaceCanvas') as HTMLCanvasElement
+    const context = canvas.getContext('webgl2', { antialias: true, alpha: true })
+    if (!context) return showTextCatalogue()
+    renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, alpha: true })
   } catch (error) {
     showTextCatalogue()
     return
@@ -109,10 +112,14 @@ function init () {
     try { localStorage.setItem('space.graphics', option) } catch {}
     setResolution()
   })
+  // Our shaders, palettes and image samples already use display RGB. Keep
+  // the same numeric values for built-in lines, rings and vertex colours.
+  THREE.ColorManagement.enabled = false
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.setClearColor(0x000000, 0)
   resizeViewport()
 
-  clock = new THREE.Clock()
+  clock = new THREE.Timer()
 
   solarGroup = new THREE.Group()
   moonGroup = new THREE.Group()
@@ -251,6 +258,9 @@ function createBodyGraphics (state: SolarBody) {
   const trail = new THREE.Line(trailGeometry, new THREE.LineBasicMaterial({
     color: data.color, transparent: true, opacity: 0.95, depthWrite: false
   }))
+  // The vertices move in the group's coordinates. Only the parent
+  // transform changes during flights between the solar and moon systems.
+  path.matrixAutoUpdate = trail.matrixAutoUpdate = false
   trail.frustumCulled = false
   Object.assign(state, { mesh, path, trail })
   if (!data.parent) solarGroup.add(mesh, path, trail)
@@ -295,7 +305,7 @@ function setEpoch (timestamp: number) {
     if (!state.host || state.orbit) initializeOrbit(state)
   }
   setOrbitScale()
-  clock.start()
+  clock.reset()
 }
 
 function initializeOrbit (state: SolarBody) {
@@ -807,9 +817,9 @@ function setupEventListeners () {
   // Keyboard controls
   document.addEventListener('keydown', handleKeyboard)
 
-  document.addEventListener('visibilitychange', () => clock.start())
+  document.addEventListener('visibilitychange', () => clock.reset())
 
-  renderer.domElement.addEventListener('webglcontextrestored', () => clock.start())
+  renderer.domElement.addEventListener('webglcontextrestored', () => clock.reset())
 
   // The canvas also changes size when the panel is toggled.
   new ResizeObserver(resizeViewport).observe(byId('viewport'))
@@ -908,6 +918,9 @@ function setSpin (spin: boolean) {
   focus.update({ spinning: spin })
 }
 
+const spinAxis = new THREE.Vector3(0, 1, 0)
+const spinStep = new THREE.Quaternion()
+const stormAngles = new THREE.Euler()
 function updateInspection (seconds: number, deltaDays = 0) {
   const view = inspection!
   if (view.zoomGoal != null) {
@@ -924,7 +937,7 @@ function updateInspection (seconds: number, deltaDays = 0) {
     if (t === 1) view.transition = null
   } else if (view.trackStorm && view.trackedZoom !== view.zoom) {
     const angles = JupiterWeather.orientation(view.planet.data, view.zoom)
-    view.orientation.setFromEuler(new THREE.Euler(...angles, 'ZXY'))
+    view.orientation.setFromEuler(stormAngles.set(...angles, 'ZXY'))
     if (view.progress < 1) view.orientation.slerp(view.arrival!, 1 - view.progress)
     else view.trackedZoom = view.zoom
     if (view.focused !== (view.zoom >= 4)) setFeatureFocus(view.zoom >= 4)
@@ -934,8 +947,7 @@ function updateInspection (seconds: number, deltaDays = 0) {
   const angle = view.spin ? spinAngle(deltaDays * rate, spinPeriod(planet.data)) : 0
   if (planet === star) Solar.advance(deltaDays ? seconds : 0, angle)
   if (angle) {
-    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle)
-    view.orientation.multiply(turn).normalize()
+    view.orientation.multiply(spinStep.setFromAxisAngle(spinAxis, angle)).normalize()
   }
   updateCameraPosition()
   view.planet.mesh.quaternion.copy(camera.quaternion).multiply(view.orientation)
@@ -1248,7 +1260,7 @@ function handleKeyboard (e: KeyboardEvent) {
 
 function togglePause () {
   isPaused = !isPaused
-  if (!isPaused) clock.start()
+  if (!isPaused) clock.reset()
   toolbar.update({ paused: isPaused })
 }
 
@@ -1427,6 +1439,7 @@ const overlays = document.getElementsByClassName('cosmos-dialog') as HTMLCollect
 function animate () {
   requestAnimationFrame(animate)
 
+  clock.update()
   const seconds = clock.getDelta()
   if (document.hidden) return
   for (let i = 0; i < overlays.length; i++) if (overlays[i].open) return

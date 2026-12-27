@@ -45,12 +45,13 @@ function photonTable (width = 2048, steps = 256) {
 function createBlackHoleView () {
   const { bytes, width, height } = photonTable()
   const rays = new THREE.DataTexture(bytes, width, height, THREE.RGBAFormat)
-  const noise = new THREE.DataTexture(new Uint8Array(256 * 256 * 4), 256, 256, THREE.RGBAFormat)
+  const pixels = new Uint8Array(256 * 256 * 4)
   let seed = 78916
-  for (let i = 0; i < noise.image.data.length; i++) {
+  for (let i = 0; i < pixels.length; i++) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    noise.image.data[i] = seed >>> 24
+    pixels[i] = seed >>> 24
   }
+  const noise = new THREE.DataTexture(pixels, 256, 256, THREE.RGBAFormat)
   noise.wrapS = noise.wrapT = THREE.RepeatWrapping
   for (const texture of [rays, noise]) {
     texture.minFilter = texture.magFilter = THREE.LinearFilter

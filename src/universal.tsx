@@ -150,18 +150,41 @@ export function UniversalSearch ({ onSelect }: { onSelect?: (entry: Entry) => vo
 
 export function TextCatalogue () {
   const [entry, select] = useState<Entry>()
+  const [href, setHref] = useState(() => location.hash)
+  const fallback = new URLSearchParams(location.search).get('mode') !== 'text'
+  useEffect(() => {
+    function sync () { setHref(location.hash) }
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [])
+  useEffect(() => {
+    if (entry?.[2] === href) return
+    if (entry) { select(undefined); return }
+    if (!href.startsWith('#/') || !window.Worker) return
+    const worker = new Worker(new URL('./search.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }: MessageEvent<Entry | null>) => {
+      if (data && data[2] === location.hash) select(data)
+      worker.terminate()
+    }
+    worker.postMessage({ href })
+    return () => worker.terminate()
+  }, [href, entry])
   return <main className="text-atlas">
     <div>
       <h1>Cosmos3D catalogue</h1>
-      <p>Browse by name, identifier or object type without the 3D renderer.</p>
-      <UniversalSearch onSelect={select} />
+      <p>{fallback && 'The 3D view needs WebGL 2. '}Browse by name, identifier or object type without the 3D renderer.</p>
+      <UniversalSearch onSelect={row => {
+        select(row)
+        setHref(row[2])
+        location.hash = row[2]
+      }} />
       <section aria-live="polite">
         {entry && <>
           <h2>{entry[0]}</h2>
           <p>{[entry[1], entry[4]].filter(Boolean).join(' · ')}</p>
           {entry[5] && <p>Approximate distance {distance(entry[5])}. This can refer to the host or group.</p>}
           {entry[3] && <p>Other search terms · {entry[3].split('|').filter(Boolean).join(', ')}</p>}
-          <a href={'./' + entry[2]}>Open {entry[0]} in 3D</a>
+          {!fallback && <a href={'./' + entry[2]}>Open {entry[0]} in 3D</a>}
         </>}
       </section>
       <nav className="project-links" aria-label="Project information">
