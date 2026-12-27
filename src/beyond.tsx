@@ -169,7 +169,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
   let mode: string | null, selected: AtlasNode, origin: AtlasNode, map: MapView
   let transition: Transition | null, hover: AtlasNode | null, markers: Marker[] = [], dirty = false
   const { globe, sky: microwave } = Horizon.build(routes, open, new THREE.Vector3(0, 0, Stellar.centerDistance))
-  const horizon = createHorizon(renderer, globe, microwave, { name: 'Cosmic web', route: universe.route,
+  const horizon = createHorizon(globe, microwave, { name: 'Cosmic web', route: universe.route,
     collection: true, color: '#98e7ff' } as AtlasNode, () => { dirty = true })
   let lastSurveyView: View, lastGlobeView: View
   let camera: View = { ...local }

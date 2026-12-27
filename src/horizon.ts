@@ -49,7 +49,7 @@ const Horizon = (() => {
   return { build, locate, sample, radius, surface, width, height, quasars }
 })()
 
-function createHorizon (context: THREE.WebGLRenderer, globe: AtlasNode, sky: AtlasNode, web: AtlasNode, invalidate: ()=>void) {
+function createHorizon (globe: AtlasNode, sky: AtlasNode, web: AtlasNode, invalidate: ()=>void) {
   const { radius, surface, width, height, quasars } = Horizon
   const scene = new THREE.Scene()
   const options = { grid: false, points: true, cutaway: true, range: 300 }
@@ -63,7 +63,6 @@ function createHorizon (context: THREE.WebGLRenderer, globe: AtlasNode, sky: Atl
   }
   const material = new THREE.ShaderMaterial({
     uniforms, transparent: true, depthTest: false, depthWrite: false,
-    extensions: { derivatives: true },
     vertexShader: `
       varying vec2 xy;
       void main() { xy = position.xy; gl_Position = vec4(xy, 0., 1.); }`,
@@ -199,9 +198,8 @@ function createHorizon (context: THREE.WebGLRenderer, globe: AtlasNode, sky: Atl
     if (preview && map) return
     const data = new Uint8Array(buffer)
     if (!preview) map = data
-    const texture = new THREE.DataTexture(data, preview ? width / 8 : width, preview ? height / 8 : height,
-      context.capabilities.isWebGL2 ? THREE.RedFormat : THREE.LuminanceFormat)
-    if (context.capabilities.isWebGL2) texture.wrapS = THREE.RepeatWrapping
+    const texture = new THREE.DataTexture(data, preview ? width / 8 : width, preview ? height / 8 : height, THREE.RedFormat)
+    texture.wrapS = THREE.RepeatWrapping
     texture.minFilter = texture.magFilter = THREE.LinearFilter
     texture.needsUpdate = true
     uniforms.temperatures.value?.dispose()

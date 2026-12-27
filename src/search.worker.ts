@@ -51,7 +51,19 @@ async function load (url: string): Promise<Entry[]> {
   return rows
 }
 
-self.onmessage = async ({ data }: MessageEvent<Query>) => {
+self.onmessage = async ({ data }: MessageEvent<Query | { href: string }>) => {
+  // A shared 3D link can open on a device without WebGL 2. Resolve it
+  // directly, without building the full search index or guessing by name.
+  if ('href' in data) {
+    for (const url of [nearby, deep]) {
+      try {
+        const row = (await load(url)).find(entry => entry[2] === data.href)
+        if (row) { postMessage(row); return }
+      } catch { /* Another shard may be cached offline. */ }
+    }
+    postMessage(null)
+    return
+  }
   latest = data
   if (started) return reply()
   started = true
