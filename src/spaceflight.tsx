@@ -44,6 +44,7 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
   let target = local
   let journey: { start: number, from: number, duration: number, point: THREE.Vector3 } | null = null
   let map: MapView, exo: ReturnType<typeof createExosystem>, selected: AtlasNode | null, highlight: AtlasNode | null
+  let neighborhood: ReturnType<MapView['neighborhood']> | undefined
   let destination: AtlasNode | null = home
   let focus = home
   let departing = home
@@ -62,8 +63,9 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
     'K2-18', 'Kepler-186', 'KOI-351', '51 Peg'].map(id => byName.get(id)).filter(h => h !== undefined)
   const ordered = favorites.concat(hosts.filter(host => !favorites.includes(host)))
 
-  function go (route: Route) {
-    spaceNav.go(route)
+  function go (route: Route, approach?: 'outward') {
+    if (approach) spaceNav.zoomOut(route)
+    else spaceNav.go(route)
   }
 
   function travel (end: number, duration: number) {
@@ -89,23 +91,32 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
     return map
   }
 
-  function openMap (animate: boolean) {
+  function openMap (animate: boolean, approach?: 'outward') {
     const fromBeyond = beyond.active
-    if (fromBeyond) {
-      returnedAt = performance.now()
-      beyond.returnHome(animate)
-    }
+    const hole = fromBeyond && approach ? beyond.galacticHole : null
+    if (fromBeyond) returnedAt = performance.now()
     selectCameraView(null)
     solar.leaveSystem()
     departing = destination || home
     if (departing !== home) exo.select(null, false)
     focus = departing
     if (!map) map = createGalacticMap(home, hosts, sky, renderer.getPixelRatio(), beyond.core)
+    // Start among real neighbouring hosts. A sparse field (especially
+    // near the Galactic centre) needs a wider angle than the Sun does.
+    const nearby = hole || (approach && destination)
+    if (hole) focus = hole
+    neighborhood = nearby ? map.neighborhood(focus) : undefined
+    if (neighborhood) {
+      search.value = ''
+      limit = 16
+    }
+    const span = neighborhood?.span ?? Math.exp(full)
+    if (fromBeyond) beyond.returnHome(animate, hole, span)
     anchor.copy(focus.point)
     destination = null
     selected = highlight = null
     map.reset()
-    travel(full, animate && !fromBeyond ? 2400 : 0)
+    travel(nearby ? Math.log(span) : full, animate && !fromBeyond ? (nearby ? 1250 : 2400) : 0)
     showPanel()
   }
 
@@ -151,15 +162,18 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
   function results () {
     const query = Stellar.searchKey(search.value)
     const matches = query ? hosts.filter(host =>
-      host.search.includes(query) || host.worlds.some(world => world.search.includes(query))) : ordered
-    atlas.update({ count: query ? matches.length.toLocaleString() + ' matching hosts' : 'Featured & nearby',
+      host.search.includes(query) || host.worlds.some(world => world.search.includes(query))) : neighborhood?.systems ?? ordered
+    const origin = !query && neighborhood?.origin
+    const heading = origin ? 'Nearest mapped hosts · Approx. distance from ' + origin.name : 'Featured & nearby'
+    atlas.update({ count: query ? matches.length.toLocaleString() + ' matching hosts' : heading,
       more: matches.length > limit })
     render('starResults', matches.slice(0, limit).map(host => {
       const planet = query && !host.search.includes(query) &&
         host.worlds.find(p => p.search.includes(query))
       const count = host.worlds.length
       return row(planet ? planet.route : host.route, Number(host.color), planet ? planet.name : host.name,
-        planet ? host.name : count + (count === 1 ? ' planet' : ' planets'), distance(host), host)
+        planet ? host.name : count + (count === 1 ? ' planet' : ' planets'),
+        origin ? number(host.point.distanceTo(origin.point)) + ' ly' : distance(host), host)
     }))
   }
 
@@ -330,27 +344,28 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
     if (!destination) {
       if (factor < 1 && target === full) {
         if (event && performance.now() - returnedAt < 220) return
-        if (!journey) go(beyond.group)
+        if (!journey) go(beyond.group, 'outward')
         return
       }
+      if (factor < 1 && journey && journey.duration > 500) return
       const now = performance.now()
       const hit = factor > 1 ? pick(event) : null
       if (hit?.blackHole) return activate(hit)
       if (hit && now - lastWheel > 480) focus = hit
       lastWheel = now
       const base = journey && journey.duration > 500 && factor > 1 ? Math.max(1, level) : target
-      const next = Math.min(full, base - Math.log(factor) * 4.6)
+      const next = Math.min(full, base - Math.log(factor) * 2.5)
       if (next < .6) return activate(focus)
       travel(next, 250)
     } else if (destination !== home) {
       const picked = factor > 1 && pick(event)
       if (picked) return activate(picked)
       const next = exo.zoom * factor
-      if (next < .57) return go(selected ? destination.route : galaxy)
+      if (next < .57) return go(selected ? destination.route : galaxy, 'outward')
       if (!selected && next > 7) return activate(destination)
       exo.zoom = Math.min(next, selected ? 6 : 7)
     } else if (factor < 1) {
-      go(galaxy)
+      go(galaxy, 'outward')
     }
   }
 
@@ -361,19 +376,24 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
   }
 
   Stellar.register(routes, galaxy, hosts, enter)
-  galaxy.open = (route, animate) => openMap(animate)
+  galaxy.open = (route, animate, approach) => openMap(animate, approach)
   renderer.domElement.addEventListener('webglcontextrestored', () => { map?.invalidate(); beyond.invalidate() })
   atlas.update({ home: solarRoute.href })
   actions.atlasBack = () => {
     if (beyond.active) return beyond.back()
     if (destination) return back()
     focus = home
+    neighborhood = undefined
+    results()
     map.reset()
     travel(full, 1300)
   }
   actions.nearby = () => {
     if (beyond.active) return beyond.reset()
     focus = home
+    neighborhood = map.neighborhood(home)
+    search.value = ''
+    results()
     map.reset()
     travel(Math.log(115), 1550)
   }
@@ -387,11 +407,12 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
     event.preventDefault()
     const item = members[Array.prototype.indexOf.call(labels.children, event.target)]
     if (event.deltaY < 0 && item) activate(item)
-    else if (event.deltaY > 0) zoom(1 / 1.13, event)
   }, { passive: false })
   return {
     get active () { return destination !== home || level > local },
     get exploring () { return destination !== home },
+    get moving () { return !!journey || beyond.moving },
+    get overview () { return beyond.active ? beyond.overview : !destination && target === full },
     openSolar, draw, zoom, pick, activate, back,
     resize () { map?.invalidate(); beyond.invalidate() },
     toggle () {

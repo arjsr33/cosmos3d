@@ -78,6 +78,8 @@ let frameCount = 0
 let lastFpsTime = 0
 let currentFps = 60
 let lastDay: number
+let lastTick = -1
+let contextLost = false
 let simulationTime = 0 // Earth days since the chosen epoch
 const initialEpoch = Date.now()
 let epoch = initialEpoch
@@ -240,7 +242,7 @@ function mountLabels () {
   // The renderer needs button refs immediately for the first projected frame.
   flushSync(() => renderLabels([star, ...bodies.filter(body => body.mesh)], inspectPlanet, (body, delta) => {
     if (delta < 0 && body !== systemHost) inspectPlanet(body)
-    else if (delta) zoomBy(delta < 0 ? 1.13 : 1 / 1.13)
+    else if (delta < 0) zoomBy(1.13)
   }))
 }
 
@@ -261,7 +263,8 @@ function createBodyGraphics (state: SolarBody) {
     material = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
     orbitMaterials.set(key, material)
   }
-  const path = new THREE.LineLoop(new THREE.BufferGeometry(), material)
+  const orbitVertices = new THREE.BufferAttribute(new Float32Array((data.simplified ? 96 : 512) * 3), 3)
+  const path = new THREE.LineLoop(new THREE.BufferGeometry().setAttribute('position', orbitVertices), material)
   const trailGeometry = new THREE.BufferGeometry()
   const positions = new THREE.BufferAttribute(new Float32Array(trailLength * 3), 3)
   positions.setUsage(THREE.DynamicDrawUsage)
@@ -370,11 +373,14 @@ function setOrbitScale () {
     mesh.material.uniforms.localSystem.value = !!systemHost
     mesh.scale.set(1, data.polar / data.equatorial, data.depth ?? 1).multiplyScalar(planet.radius)
     if (planet !== systemHost && (planet.plottedOrbit !== orbit || planet.plottedAxis !== planet.axis)) {
-      const segments = data.simplified ? 96 : 512
-      const points = new Float32Array(segments * 3)
-      for (let j = 0; j < segments; j++) points.set(orbit.point(2 * Math.PI * j / segments, planet.axis), j * 3)
-      path.geometry.dispose()
-      path.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(points, 3))
+      // The orbit's sample count never changes. Update the same attribute
+      // rather than disposing GPU handles belonging to an earlier context.
+      const vertices = path.geometry.getAttribute('position')
+      for (let j = 0; j < vertices.count; j++) {
+        vertices.setXYZ(j, ...orbit.point(2 * Math.PI * j / vertices.count, planet.axis))
+      }
+      vertices.needsUpdate = true
+      path.geometry.boundingSphere = null
       planet.plottedOrbit = orbit
       planet.plottedAxis = planet.axis
     }
@@ -828,7 +834,9 @@ function setupEventListeners () {
 
   document.addEventListener('visibilitychange', () => clock.reset())
 
+  renderer.domElement.addEventListener('webglcontextlost', () => { contextLost = true })
   renderer.domElement.addEventListener('webglcontextrestored', () => {
+    contextLost = false
     uploads.restore()
     clock.reset()
   })
@@ -1024,13 +1032,14 @@ function zoomBy (factor: number) {
       prepareRoute(solarRoutes.system.parent!.href)?.catch(() => {})
     }
     if (!systemHost && factor < 1 && next > limit) {
-      return spaceNav.go(solarRoutes.system.parent!)
+      return spaceNav.zoomOut(solarRoutes.system.parent!)
     }
-    // Carry the approach into the cloud view when Jupiter fills the frame.
-    if (systemHost === planets[4] && !flight && factor > 1 && next < systemHost.radius * 2.05) {
+    // Carry the approach into inspection when the host fills the frame.
+    if (systemHost && !flight && factor > 1 && next < systemHost.radius * 2.05) {
       return inspectPlanet(systemHost!)
     }
     if (systemHost && factor < 1 && next > systemDistance * 1.2) {
+      if (flight) return
       browseSystem(null)
       return
     }
@@ -1050,18 +1059,28 @@ function setupPointerControls () {
   let pendingSelection: Target | null | undefined = null
   const pinch = new Pinch()
   const wheel = new WheelZoom()
-  function applyPinch (route = location.hash) {
-    const step = pinch.sample(route)
+  // A full overview is a stop even though it shares the URL of its
+  // neighbourhood. A new gesture can leave it in either direction.
+  function zoomScope () {
+    return voyage?.overview ? location.hash + ':overview' : location.hash
+  }
+  function applyPinch () {
+    const step = pinch.sample(location.hash, voyage?.overview)
     if (!step) return
     if (step.first || voyage?.active) zoomAt(step.point, step.factor)
     else zoomBy(step.factor)
   }
 
   applyZoomInput = () => {
-    const route = location.hash
+    const route = zoomScope()
     const step = wheel.sample(route)
-    if (step) zoomAt(step.point, step.factor)
-    applyPinch(step ? location.hash : route)
+    if (step) {
+      // As with a pinch, pick once while moving toward a point. A planet
+      // crossing under a stationary cursor must not hijack the gesture.
+      if (step.pick || voyage?.active) zoomAt(step.point, step.factor)
+      else zoomBy(step.factor)
+    }
+    applyPinch()
   }
 
   function bodyAt (event: Pointer) {
@@ -1102,7 +1121,7 @@ function setupPointerControls () {
 
   function startTouch (e: PointerEvent) {
     if (e.pointerType !== 'touch') return false
-    if (!pinch.start(e, location.hash)) return false
+    if (!pinch.start(e, location.hash, voyage?.overview)) return false
     pendingSelection = null
     endDrag()
     hideTooltip()
@@ -1192,11 +1211,16 @@ function setupPointerControls () {
   })
   canvas.addEventListener('pointerleave', hideTooltip)
 
-  canvas.addEventListener('wheel', e => {
+  // Label layers retain their explicit inward target, but outward impulses
+  // share the canvas accumulator and its momentum boundary.
+  function scroll (e: WheelEvent) {
+    if (!e.deltaY || (e.currentTarget !== canvas && e.deltaY < 0)) return
     e.preventDefault()
-    if (!e.deltaY) return
-    wheel.push(e, location.hash)
-  }, { passive: false })
+    wheel.push(e, zoomScope(), e.timeStamp)
+  }
+  for (const layer of [canvas, planetLabels, byId('stellarLabels')]) {
+    layer.addEventListener('wheel', scroll, { passive: false })
+  }
 }
 
 function hideTooltip () {
@@ -1404,8 +1428,13 @@ function updateStats () {
     status.update({ date: iso })
     if (!pendingDate && document.activeElement !== datePicker) datePicker.value = iso
   }
-  const elapsed = elapsedLabel(simulationTime)
-  if (status.read().elapsed !== elapsed) status.update({ elapsed })
+  // The counter changes once per simulated second, or day beyond 24 h.
+  const tick = Math.floor(simulationTime * 86400)
+  if (tick !== lastTick) {
+    lastTick = tick
+    const elapsed = elapsedLabel(simulationTime)
+    if (status.read().elapsed !== elapsed) status.update({ elapsed })
+  }
 }
 
 function updateOrbitTrail (planet: SolarBody) {
@@ -1459,14 +1488,15 @@ function animate (timestamp?: number) {
   // the current frame's timestamp (for example on a tab switch).
   clock.update(timestamp)
   const seconds = Math.max(0, clock.getDelta())
-  if (document.hidden) return
+  if (document.hidden || contextLost) return
   for (let i = 0; i < overlays.length; i++) if (overlays[i].open) return
   applyZoomInput()
   if (quality === 'auto' && loading.read().done) {
-    const moving = !!flight || cameraAnimation !== null || zoomTarget !== null ||
+    const moving = voyage?.moving || !!flight || cameraAnimation !== null || zoomTarget !== null ||
       !!inspection && (inspection.progress < 1 || inspection.zoomGoal != null || !!inspection.transition)
     if (frameBudget.sample(seconds * 1000, moving || uploads.busy)) setResolution()
   }
+  Surfaces.uploadPreviews(renderer)
   uploads.step(renderer)
   if (voyage?.active) {
     voyage.draw(seconds)

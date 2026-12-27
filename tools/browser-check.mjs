@@ -94,6 +94,33 @@ try {
   await touch.detach()
   await page.keyboard.press('h')
   console.log('Jupiter pinch in and wheel out passed')
+  // One large wheel impulse should stop in the immediate surroundings,
+  // even with reduced motion and a mobile-sized viewport.
+  const solar = url + '#/milky-way/solar-system'
+  const out = async () => {
+    await canvas.evaluate(node => {
+      for (let i = 0; i < 12; i++) {
+        node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 150 }))
+      }
+    })
+    await page.waitForURL(url + '#/milky-way')
+  }
+  await page.goto(solar)
+  await page.waitForFunction(() => document.title.startsWith('Solar System'))
+  await out()
+  await page.locator('#stellarLabels button').filter({ hasText: 'Proxima Centauri' }).waitFor()
+  assert.match(await page.locator('#stellarLabels').textContent(), /Solar System/)
+  await page.goBack()
+  await page.waitForURL(solar)
+  await page.goto(url + '#/black-holes/sagittarius-a')
+  await page.waitForFunction(() => document.title.startsWith('Sagittarius A'))
+  // Use the toolbar for the second exit to exercise both input paths.
+  await page.locator('#atlasOut').click()
+  await page.waitForURL(url + '#/milky-way')
+  await page.waitForFunction(() => document.querySelectorAll('#stellarLabels button:not(.black-hole)').length > 0)
+  assert.match(await page.locator('#stellarLabels').textContent(), /Sagittarius A/)
+  assert.match(await page.locator('#starCount').textContent(), /distance from Sagittarius A/)
+  console.log('Solar neighbourhood, history and Galactic centre exits passed')
   await choose('Titan', /Titan/)
   await page.getByRole('link', { name: 'Privacy', exact: true }).click()
   await page.locator('dialog[open] #page-title').waitFor()

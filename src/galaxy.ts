@@ -164,6 +164,12 @@ function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixel
     extent.value = THREE.MathUtils.smoothstep(Math.log(span), 6.7, 11.4)
     disc.visible = dust.visible = extent.value > 0
     brightness.value = opacity * (1 - THREE.MathUtils.smoothstep(Math.log(span), 4.8, 10.6) * .985)
+    if (focus?.blackHole) {
+      // Keep nearby hosts legible over the bright central bulge.
+      const local = 1 - THREE.MathUtils.smoothstep(span, 8000, 45000)
+      brightness.value = Math.max(brightness.value, opacity * local)
+      extent.value *= 1 - .6 * local
+    }
     if (group) {
       extent.value *= group.fade
       brightness.value = 0
@@ -174,28 +180,30 @@ function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixel
     if (group) return group.project(camera, w, h, d)
 
     // Project catalogue positions for both hit testing and label decluttering.
-    visible = []
+    visible.length = 0
     const labels: AtlasNode[] = []
     function project (star: AtlasNode) {
       projected.copy(star.point).project(camera)
       if (Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1 || Math.abs(projected.z) > 1) return
       star.x = (1 + projected.x) * w / 2
       star.y = (1 - projected.y) * h / 2
-      if (!star.core) visible.push(star)
+      if (!star.blackHole) visible.push(star)
       if (star === focus || star === highlight || star === home || star.core || star.favorite || span < 38000) {
         labels.push(star)
       }
     }
-    if (span > 58000) project(core)
+    if (focus?.blackHole && focus !== core) project(focus)
+    if (span > 58000 || focus === core) project(core)
     if (span > 18000) {
       for (const star of stars) project(star)
     } else projectVisible(camera, project)
-    const priority = (star: AtlasNode) => star === home ? 6 : star === highlight ? 5 : star === focus ? 4 : star.core ? 3 : star.favorite ? 2 : 0
+    const priority = (star: AtlasNode) => star === focus && span < 38000 ? 7 : star === home ? 6 :
+      star === highlight ? 5 : star === focus ? 4 : star.core ? 3 : star.favorite ? 2 : 0
     labels.sort((a, b) => priority(b) - priority(a))
     const result: PlacedLabel[] = []
     for (const star of labels) {
       const { x, y } = star
-      if (y < 60 || y > h - 72 || result.some(r => Math.hypot(x-r.x, y-r.y) < 17)) continue
+      if (y < 60 || y > h - 72 || result.some(r => (x - r.x) ** 2 + (y - r.y) ** 2 < 17 ** 2)) continue
       // At galactic scale the nearest stars coincide. Place names to
       // either side of resolved points without moving the points themselves.
       const width = Math.min(w - 12, star.name.length * 6.7 + 22)
@@ -248,7 +256,16 @@ function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixel
   function invalidate () {
     previous = null
   }
-  return { draw, pick, rotate, invalidate, get angles () { return { tilt, yaw: azimuth } }, reset () { azimuth = 0; tilt = .46; invalidate() } }
+  // Fit the eight nearest catalogue systems inside the field with room
+  // for labels. The minimum is a framing choice in light-years, not a
+  // claim that the catalogue is complete inside that distance.
+  function neighborhood (origin: AtlasNode) {
+    const systems = hosts.filter(host => host !== origin)
+    systems.sort((a, b) => origin.point.distanceToSquared(a.point) - origin.point.distanceToSquared(b.point))
+    const span = THREE.MathUtils.clamp(2.6 * (systems[7]?.point.distanceTo(origin.point) ?? 0), 32, 38000)
+    return { origin, systems, span }
+  }
+  return { draw, pick, rotate, invalidate, neighborhood, get angles () { return { tilt, yaw: azimuth } }, reset () { azimuth = 0; tilt = .46; invalidate() } }
 }
 
 export { createGalacticMap }

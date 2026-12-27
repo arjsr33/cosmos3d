@@ -1,12 +1,13 @@
 import * as THREE from 'three'
 
 interface Pixels { width: number, height: number, pixels: Uint8Array }
-type Job = { map: THREE.DataTexture, row: number, ready: (map: THREE.Texture) => void }
+type Job = { map: THREE.DataTexture, row: number, available: number, ready: (map: THREE.Texture) => void }
 
 // A 4096 × 2048 map is 32 MiB after decoding. Submit at most one strip
 // across all pending maps each frame, even if several downloads finish at once.
 export class SurfaceUploads {
   maxTextureSize = 0
+  private stripMiB = 2
   private readonly queue: Job[] = []
   private readonly region = new THREE.Box2()
   private readonly offset = new THREE.Vector2()
@@ -15,10 +16,15 @@ export class SurfaceUploads {
   get busy () { return this.queue.length > 0 }
 
   add (map: THREE.DataTexture, { width, height, pixels }: Pixels, ready: Job['ready']) {
-    map.image = { width, height, data: pixels }
+    // Keep a complete CPU copy for context restoration. A single block
+    // transfers ownership directly. Larger maps arrive in bottom-up order.
+    const size = width * height * 4
+    const data = pixels.byteLength === size ? pixels : new Uint8Array(size)
+    if (data !== pixels) data.set(pixels)
+    map.image = { width, height, data }
     map.source.dataReady = false
     map.needsUpdate = true
-    const job = { map, row: 0, ready: (texture: THREE.Texture) => {
+    const job = { map, row: 0, available: pixels.byteLength / (width * 4), ready: (texture: THREE.Texture) => {
       map.removeEventListener('dispose', cancel)
       ready(texture)
     } }
@@ -29,6 +35,14 @@ export class SurfaceUploads {
       map.removeEventListener('dispose', cancel)
     }
     map.addEventListener('dispose', cancel)
+    return {
+      cancel,
+      append (block: Uint8Array) {
+        data.set(block, job.available * width * 4)
+        job.available += block.byteLength / (width * 4)
+      },
+      get complete () { return job.available === height }
+    }
   }
 
   restore () {
@@ -38,17 +52,22 @@ export class SurfaceUploads {
 
   step (renderer: Pick<THREE.WebGLRenderer, 'copyTextureToTexture'>) {
     const job = this.queue[0]
-    if (!job) return
+    if (!job || job.row === job.available) return
     const { map, row } = job
     const { width, height } = map.image
-    const end = Math.min(height, row + Math.max(1, Math.floor(2 * 1024 * 1024 / (4 * width))))
+    const end = Math.min(job.available, row + Math.max(1, Math.floor(this.stripMiB * 1024 * 1024 / (4 * width))))
     this.source.image = map.image
     this.region.min.set(0, row)
     this.region.max.set(width, end)
     this.offset.set(0, row)
     // Allocate the complete mip chain once. Only generate it after the final strip.
     map.mipmapsAutoUpdate = end === height
+    const start = performance.now()
     renderer.copyTextureToTexture(this.source, map, this.region, this.offset)
+    // Bound the next submission using the time spent on this driver.
+    const cost = performance.now() - start
+    if (cost > 4) this.stripMiB = 2
+    else if (cost < 2) this.stripMiB = 4
     this.source.image = { width: 0, height: 0, data: null }
     job.row = end
     if (end === height) {
@@ -107,12 +126,16 @@ export function detailMap (url: string, ready: Job['ready'], failed?: () => void
     request.abort()
   }
   map.addEventListener('dispose', cancel)
+  let transfer: ReturnType<SurfaceUploads['add']> | undefined
   pending.set(id, data => {
-    pending.delete(id)
     if (data) {
-      uploads.add(map, data, ready)
+      if (transfer) transfer.append(data.pixels)
+      else transfer = uploads.add(map, data, ready)
+      if (transfer.complete) pending.delete(id)
       return
     }
+    pending.delete(id)
+    transfer?.cancel()
     // An individual format or worker can be unavailable even on WebGL 2.
     const image = new Image()
     image.onload = () => {

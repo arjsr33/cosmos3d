@@ -67,8 +67,22 @@ export class WheelZoom {
   private clientX = 0
   private clientY = 0
 
-  push (event: WheelInput, route: string) {
-    if (route !== this.route) this.clear()
+  private lastOut = -Infinity
+  private lastIn = -Infinity
+  private pick = false
+
+  push (event: WheelInput, route: string, now = performance.now()) {
+    // Inertial scrolling continues after the pointer crosses into a new
+    // scene. Keep that tail on its original scale until a pause or reversal.
+    const continuing = event.deltaY > 0 && now - this.lastOut < 210
+    this.lastOut = event.deltaY > 0 ? now : -Infinity
+    if (route !== this.route) {
+      this.steps = 0
+      if (continuing) return
+    }
+    if (event.deltaY < 0 && (now - this.lastIn > 210 || this.route !== route ||
+      event.clientX !== this.clientX || event.clientY !== this.clientY)) this.pick = true
+    this.lastIn = event.deltaY < 0 ? now : -Infinity
     this.route = route
     this.clientX = event.clientX
     this.clientY = event.clientY
@@ -77,15 +91,20 @@ export class WheelZoom {
 
   sample (route: string) {
     const steps = this.steps
-    this.clear()
+    const pick = this.pick
+    this.pick = false
+    this.steps = 0
     if (route !== this.route || !steps) return
     return {
+      pick,
       point: { clientX: this.clientX, clientY: this.clientY },
       factor: 1.13 ** Math.min(32, Math.max(-32, steps))
     }
   }
 
   clear () {
+    this.lastIn = this.lastOut = -Infinity
+    this.pick = false
     this.steps = 0
   }
 }

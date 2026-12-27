@@ -23,18 +23,31 @@ const Surfaces = (() => {
   // HTML image makes the first WebGL frame pay for every preview at once.
   const bitmaps = typeof createImageBitmap === 'function' ? new THREE.ImageBitmapLoader()
     .setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }) : undefined
+  const pendingPreviews = new Map<THREE.Texture, ImageBitmap>()
+  function uploadPreviews (renderer: THREE.WebGLRenderer) {
+    if (!pendingPreviews.size) return
+    const end = performance.now() + 2
+    for (const [texture, bitmap] of pendingPreviews) {
+      pendingPreviews.delete(texture)
+      texture.image = bitmap
+      texture.needsUpdate = true
+      renderer.initTexture(texture)
+      if (performance.now() >= end) break
+    }
+  }
   function preview (url: string) {
     if (!bitmaps) return loader.load(url)
     const texture = new THREE.Texture()
     let disposed = false
     texture.addEventListener('dispose', () => {
       disposed = true
+      pendingPreviews.get(texture)?.close()
+      pendingPreviews.delete(texture)
       if (texture.image instanceof ImageBitmap) texture.image.close()
     })
     bitmaps.load(url, bitmap => {
       if (disposed) return bitmap.close()
-      texture.image = bitmap
-      texture.needsUpdate = true
+      pendingPreviews.set(texture, bitmap)
     }, undefined, () => {
       if (disposed) return
       new THREE.ImageLoader().load(url, image => {
@@ -599,7 +612,7 @@ const Surfaces = (() => {
   }
 
   const previewURL = (name: string) => base + 'preview/' + name.toLowerCase() + '.webp'
-  return { create, prepare, refine, approach, inspect, createSun, refineSun, previewURL, titanView, base }
+  return { uploadPreviews, create, prepare, refine, approach, inspect, createSun, refineSun, previewURL, titanView, base }
 })()
 
 export { Surfaces }

@@ -4,7 +4,7 @@ export interface Body {
 }
 export interface RouteOptions {
   id?: string
-  open?: (route: Route, animate: boolean) => void
+  open?: (route: Route, animate: boolean, approach?: 'outward') => void
   expand?: (id?: string) => void
   body?: Body
   host?: Body

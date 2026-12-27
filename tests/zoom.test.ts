@@ -77,3 +77,43 @@ test('labels avoid reserved space, prioritize named bodies and recover after cli
     assert.equal(moon.label.hidden, blocked)
   }
 })
+
+test('outward momentum cannot cross into the next view until a pause or reversal', () => {
+  const zoom = new WheelZoom()
+  const out = { ...wheel, deltaY: 100 }
+  zoom.push(out, 'solar', 0)
+  assert.ok(zoom.sample('solar'))
+  for (let ms = 15; ms <= 1500; ms += 15) {
+    zoom.push(out, 'galaxy', ms)
+    assert.equal(zoom.sample('galaxy'), undefined)
+  }
+  zoom.push(out, 'galaxy', 1800)
+  assert.ok(zoom.sample('galaxy'))
+  zoom.push(wheel, 'group', 1820)
+  assert.ok(zoom.sample('group'))
+  zoom.push(out, 'group', 1830)
+  assert.ok(zoom.sample('group'))
+})
+
+test('a wheel approach only picks a target again after the cursor moves or scrolling restarts', () => {
+  const zoom = new WheelZoom()
+  const pick = (time: number, x: number) => {
+    zoom.push({ ...wheel, clientX: x }, 'solar', time)
+    return zoom.sample('solar')?.pick
+  }
+  assert.equal(pick(0, 56), true)
+  assert.equal(pick(10, 56), false)
+  assert.equal(pick(20, 60), true)
+  assert.equal(pick(400, 60), true)
+})
+
+test('finishing a galaxy overview consumes the scroll tail even when its URL stays the same', () => {
+  const zoom = new WheelZoom()
+  const out = { ...wheel, deltaY: 60 }
+  zoom.push(out, '#/milky-way', 10)
+  assert.ok(zoom.sample('#/milky-way'))
+  zoom.push(out, '#/milky-way:overview', 20)
+  assert.equal(zoom.sample('#/milky-way:overview'), undefined)
+  zoom.push(out, '#/milky-way:overview', 400)
+  assert.ok(zoom.sample('#/milky-way:overview'))
+})

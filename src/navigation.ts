@@ -16,7 +16,7 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
   let version = 0
   let showingSection = false
 
-  function display (route: Route | null, animate: boolean) {
+  function display (route: Route | null, animate: boolean, approach?: 'outward') {
     current = route
     const info = el('planetModal') as HTMLDialogElement
     if (info.open) info.close()
@@ -44,10 +44,10 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
     const trail = el('locationPath')
     navigation.update({ showPath: route !== home })
     renderTrail(trail, route)
-    if (!returning) route.open(route, animate)
+    if (!returning) route.open(route, animate, approach)
   }
 
-  async function visit (hash: string, animate: boolean, push: boolean) {
+  async function visit (hash: string, animate: boolean, push: boolean, approach?: 'outward') {
     const request = ++version
     navigation.update({ message: '', retry: null })
     const section = sectionFor(hash)
@@ -65,7 +65,7 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
       } catch (error) {
         if (version !== request) return
         console.warn('Catalogue unavailable', error)
-        navigation.update({ message: 'Catalogue unavailable · Retry', retry: () => visit(hash, animate, push) })
+        navigation.update({ message: 'Catalogue unavailable · Retry', retry: () => visit(hash, animate, push, approach) })
         if (!lastView) display(home, false)
         return
       }
@@ -77,7 +77,7 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
       if (push) history.pushState(null, '', route.href)
       else history.replaceState(null, '', route.href)
     }
-    if (route !== current || push || showingSection) display(route, animate)
+    if (route !== current || push || showingSection) display(route, animate, approach)
     showingSection = false
   }
   const go = (route: Route, animate = true) => visit(route.href, animate, true)
@@ -108,5 +108,8 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
     return restore()
   }
 
-  return { go, start }
+  // A link opens the complete overview. Optical zoom enters the parent
+  // near the previous subject, even if the catalogue had to load first.
+  const zoomOut = (route: Route) => visit(route.href, true, true, 'outward')
+  return { go, zoomOut, start }
 }

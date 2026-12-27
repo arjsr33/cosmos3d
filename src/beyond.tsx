@@ -104,7 +104,7 @@ function locateBlackHoles (records: HoleRow[], sky: SkyModel) {
 }
 
 
-function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labelSet: (entries:Label[])=>void, go: (route:Route)=>void, reduced: { readonly matches: boolean }, sky: Sky, renderer: THREE.WebGLRenderer, catalogues: Catalogues) {
+function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labelSet: (entries:Label[])=>void, go: (route: Route, approach?: 'outward') => void, reduced: { readonly matches: boolean }, sky: Sky, renderer: THREE.WebGLRenderer, catalogues: Catalogues) {
   const { BlackHoles, VirgoCatalog, StellarSurveys } = catalogues
   const members = LocalGroup.members()
   const mw = members[0]
@@ -138,6 +138,8 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
 
   const v = new THREE.Vector3()
   const zero = new THREE.Vector3()
+  const cloudCenter = members.find(g => g.id === 'lmc')!.point.clone()
+    .add(members.find(g => g.id === 'smc')!.point).multiplyScalar(.25)
   const groupCenter = new THREE.Vector3(-785000, -1620000, 425000)
   const overview = { span: 4270000, center: groupCenter, tilt: 1.485, yaw: -1.283, fade: 1 }
   const local = { span: 158000, center: zero, tilt: .46, yaw: 0, fade: 1 }
@@ -254,7 +256,14 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     document.body.classList.remove('deep-view')
     map?.invalidate()
   }
-  function open (route: Route, animate: boolean) {
+  // Use the same pivot as continuous zoom. The first wider view still
+  // contains the departure point and leaves several steps to the overview.
+  function wider (view: View, point: THREE.Vector3, previous: number) {
+    const span = THREE.MathUtils.clamp(previous * 1.8, view.span * .27, view.span)
+    return { ...view, span, center: point.clone().lerp(view.center, span / view.span) }
+  }
+
+  function open (route: Route, animate: boolean, approach?: 'outward') {
     departingHole = false
     zoomTarget = null
     const before = mode
@@ -326,16 +335,20 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       horizon.load(selected === globe)
       horizonPanel()
       const view = selected === globe && old === microwave && lastGlobeView ? lastGlobeView : selected.view
-      move(view, animate ? (old?.horizon ? 850 : 2050) : 0)
+      move(approach && selected === globe ? wider(view, view.center, camera.span) : view,
+        animate ? (old?.horizon ? 850 : 2050) : 0)
     } else if (mode === 'web') {
       if (area.survey) cosmicPanel()
       else webPanel()
       const returning = old?.horizon && area === universe && lastSurveyView
-      move(returning || area.view, animate ? (old?.horizon ? 2050 : 1650) : 0)
+      const view = approach ? wider(area.view, area.last?.point || camera.center, camera.span) : returning || area.view
+      move(view, animate ? (old?.horizon ? 2050 : 1650) : 0)
     } else if (mode === 'super' || mode === 'cluster') {
       const all = mode === 'super'
       regionPanel(all ? null : selected)
-      move(all ? cosmos.overview : selected.view, animate ? 1650 : 0)
+      const view = all ? cosmos.overview : selected.view
+      if (approach) zoomFocus = all ? lastRegion : old
+      move(zoomFocus?.point ? wider(view, zoomFocus.point, camera.span) : view, animate ? 1650 : 0)
     } else if (mode === 'group') {
       heading('Galaxy group', 'Local Group', '8 galaxies to explore · Distances from the Sun')
       link(panel, 'Zoom out to Virgo Supercluster →', atlas.route.href, 'deep-action')
@@ -344,7 +357,13 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       link(panel, 'Explore black holes →', directory.href, 'deep-action')
       note('Drag to rotate. Scroll over a galaxy or select its name to fly in. Images are enlarged at this scale. Positions use the published sky directions and estimated distances.')
       link(panel, 'NASA HEASARC · Nearby Galaxy Catalog ↗', LocalGroup.catalog)
-      move(overview, animate ? 1800 : 0)
+      if (approach) {
+        // Start with the Magellanic Clouds or the surroundings of the
+        // galaxy we just left, not the entire 4.27 million ly field.
+        const span = Math.max(440000, Math.min(overview.span, camera.span * 2.5))
+        if (span < 900000) atlasView.update({ nearby: 'Full group' })
+        move(groupView(span), animate ? 1150 : 0)
+      } else move(overview, animate ? 1800 : 0)
     } else if (mode === 'stellar') {
       photo = frame.photo
       transition = null
@@ -1320,20 +1339,32 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     return best
   }
 
-  function back () {
+  function groupView (span: number) {
+    const u = (span - local.span) / (overview.span - local.span)
+    const center = origin.point.clone().lerp(groupCenter, u)
+    if (origin !== mw) return { ...overview, span, center }
+    // Look across the two Clouds instead of placing them in front of the
+    // Galactic disk. Blend back into the group frame as the field widens.
+    const close = 1 - smooth(span, 440000, 1300000)
+    return { ...overview, span, center: center.lerp(cloudCenter, close),
+      tilt: mix(overview.tilt, 1.05, close), yaw: mix(overview.yaw, -2.6, close) }
+  }
+
+  function back (approach?: 'outward') {
     if (departingHole || mode === 'leaving') return
     if (mode === 'horizon') return go(selected === globe ? universe.route : globe.route)
     if (mode === 'super') return go(group)
     if (mode === 'web' && area.survey) return go(area === universe ? web.route : universe.route)
     if (mode === 'web') return go(area === web ? web.home.route : area === web.home ? atlas.route : web.route)
     if (mode === 'cluster') return go(selected.basin?.route || atlas.route)
-    if (mode === 'photo') return go(selected.region?.route || group)
-    if (mode === 'record' || mode === 'stellar') return go(origin?.route || directory)
+    if (mode === 'photo') return go(selected.region?.route || group, approach)
+    if (mode === 'record' || mode === 'stellar') return go(origin?.route || directory, origin === mw ? 'outward' : approach)
     go(milkyWay)
   }
 
   function zoomBy (factor: number, event?: Pointer) {
     if (mode === 'leaving' || departingHole || (flight?.reverse && factor < 1)) return
+    if (factor < 1 && (transition?.ms ?? 0) > 500) return
     const rect = renderer.domElement.getBoundingClientRect()
     const x = event ? event.clientX - rect.left : rect.width / 2
     const y = event ? event.clientY - rect.top : rect.height / 2
@@ -1375,7 +1406,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       const previous = zoomTarget || { z: zoom, x: panX, y: panY }
       const disk = mode === 'record' && modeled
       const next = Math.min(mode === 'record' ? (disk ? 4.8 : 2.3) : 18, previous.z * factor)
-      if (next < .82) return back()
+      if (next < .82) return back('outward')
       if (factor > 1 && mode === 'photo') {
         const star = pick(x, y)
         if (star && (event || next > 5)) return go(star.route)
@@ -1403,10 +1434,10 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       const view = mode === 'super' ? cosmos.overview : selected.view
       if (factor < 1 && target.span >= view.span) {
         if (!transition) {
-          if (mode === 'super') go(web.home.route)
-          else if (mode === 'cluster') go(selected.basin?.route || atlas.route)
-          else if (area === universe) go(globe.route)
-          else go(area === web || area.survey ? universe.route : web.route)
+          if (mode === 'super') go(web.home.route, 'outward')
+          else if (mode === 'cluster') go(selected.basin?.route || atlas.route, 'outward')
+          else if (area === universe) go(globe.route, 'outward')
+          else go(area === web || area.survey ? universe.route : web.route, 'outward')
         }
         return
       }
@@ -1431,16 +1462,21 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       return move({ ...target, span, center: point }, 285)
     }
     if (mode === 'group' && factor < 1 && target.span >= overview.span) {
-      if (!transition) go(atlas.route)
+      if (!transition) go(atlas.route, 'outward')
       return
     }
     if (mode === 'holes' && factor < 1 && filter === 'Milky Way' && target.span >= local.span) return back()
     const span = Math.min(mode === 'group' ? overview.span : 1.5e10, target.span / factor ** 2.7)
     if (mode === 'group') {
       if (span < 270000) return go(origin.route)
-      const u = (span - local.span) / (overview.span - local.span)
-      const center = origin.point.clone().lerp(groupCenter, u)
-      move({ ...target, span, center }, 310)
+      const next = groupView(span)
+      const prior = groupView(target.span)
+      const tilt = THREE.MathUtils.clamp(target.tilt + next.tilt - prior.tilt, .02, Math.PI - .02)
+      const yaw = target.yaw + next.yaw - prior.yaw
+      if ((target.span < 900000) !== (span < 900000)) {
+        atlasView.update({ nearby: span < 900000 ? 'Full group' : 'Clouds' })
+      }
+      move({ ...target, span, center: next.center, tilt, yaw }, 310)
     } else move({ ...target, span: Math.max(60, span) }, 310)
   }
 
@@ -1490,7 +1526,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
         atlasView.update({ nearby: 'Clouds' })
       } else {
         origin = mw
-        move({ ...local, center: members[3].point.clone().multiplyScalar(.46), span: 440000, tilt: 1.6, yaw: -.8 }, 1100)
+        move(groupView(440000), 1100)
         atlasView.update({ nearby: 'Full group' })
       }
     } else if (mode === 'super') move(cosmos.overview, 800)
@@ -1500,11 +1536,11 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     else if (mode === 'stellar') { distant.reset(); track(-1) }
     else fit()
   }
-  function returnHome (animate: boolean) {
+  function returnHome (animate: boolean, hole: AtlasNode | null, span: number) {
     if (mode === 'record' && animate && !reduced.matches) {
       departingHole = true
       atlasView.update({ departing: true })
-      move(local, 1380)
+      move(hole ? { ...local, center: hole.point, span } : local, 1380)
     } else if (mode === 'group' && animate && !reduced.matches) {
       mode = 'leaving'
       atlasView.update({ departing: true })
@@ -1513,6 +1549,15 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
   }
   return {
     get active () { return !!mode },
+    get moving () { return !!transition || !!zoomTarget || !!flight },
+    get overview () {
+      const span = (transition?.to || camera).span
+      if (mode === 'group') return span >= overview.span
+      if (mode === 'super') return span >= cosmos.overview.span
+      if (mode === 'cluster' || mode === 'web') return span >= selected.view.span
+      return false
+    },
+    get galacticHole () { return mode === 'record' && origin === mw && selected.point ? selected : null },
     get core () { return sagittarius },
     get local () { return cosmos.local },
     group, draw, leave, pick, zoomBy, rotate, back, reset, returnHome,

@@ -20,7 +20,7 @@ test('a large surface swaps only after all RGBA rows were copied and the last st
       assert.equal(region.max.x, width)
       assert.equal(region.min.y, received.at(-1) ?? 0)
       assert.deepEqual(offset.toArray(), region.min.toArray())
-      assert.ok((region.max.y - region.min.y) * width * 4 <= 2 * 1024 * 1024)
+      assert.ok((region.max.y - region.min.y) * width * 4 <= 4 * 1024 * 1024)
       assert.equal(dst.mipmapsAutoUpdate, region.max.y === height)
       received.push(region.max.y)
     }
@@ -37,7 +37,8 @@ test('a large surface swaps only after all RGBA rows were copied and the last st
   received.length = 0
   uploads.restore()
   for (let i = 0; i < 3; i++) uploads.step(renderer)
-  assert.deepEqual(received, [128, 256, 267])
+  assert.equal(received.at(-1), height)
+  assert.ok(received.length === 2 || received.length === 3)
   assert.ok(ready)
   assert.equal(uploads.busy, false)
 })
@@ -59,4 +60,32 @@ test('leaving a surface cancels its remaining strips and lets the next texture f
   uploads.step(renderer)
   assert.equal(ready, true)
   assert.deepEqual(submitted, [first, next])
+})
+
+test('streamed rows wait for data and recover before exposing the completed map', () => {
+  const uploads = new SurfaceUploads()
+  const map = new DataTexture()
+  const calls: number[] = []
+  let ready = 0
+  const renderer: Pick<WebGLRenderer, 'copyTextureToTexture'> = {
+    copyTextureToTexture (_, dst, r) {
+      assert.ok(r instanceof Box2)
+      calls.push(r.max.y)
+      assert.equal(dst.mipmapsAutoUpdate, r.max.y === 3)
+    }
+  }
+  const stream = uploads.add(map, { width: 1, height: 3, pixels: new Uint8Array(4).fill(1) }, () => ready++)
+  uploads.step(renderer)
+  uploads.step(renderer)
+  assert.deepEqual(calls, [1])
+  assert.equal(stream.complete, false)
+  uploads.restore()
+  uploads.step(renderer)
+  stream.append(new Uint8Array(8).fill(2))
+  assert.ok(stream.complete)
+  assert.equal(ready, 0)
+  uploads.step(renderer)
+  assert.deepEqual(calls, [1, 1, 3])
+  assert.deepEqual(map.image.data, new Uint8Array([1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2]))
+  assert.equal(ready, 1)
 })

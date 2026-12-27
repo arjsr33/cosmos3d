@@ -10,6 +10,7 @@ export class Pinch {
   private changed = false
   private route = ''
   private first = true
+  private canLeaveOverview = false
 
   private measure () {
     const [a, b] = this.touches.values()
@@ -20,12 +21,13 @@ export class Pinch {
     }
   }
 
-  start (touch: Touch, route: string) {
+  start (touch: Touch, route: string, overview = false) {
     this.touches.set(touch.pointerId, touch)
     if (this.touches.size === 2) {
       this.baseline = this.measure().distance
       this.changed = false
       this.first = true
+      this.canLeaveOverview = overview
       this.route = route
     }
     return this.touches.size >= 2
@@ -40,13 +42,20 @@ export class Pinch {
     return this.changed
   }
 
-  sample (route: string) {
+  sample (route: string, overview = false) {
     if (!this.changed || this.touches.size < 2) return
     this.changed = false
     // Do not select a second destination under fingers still on the glass.
     if (route !== this.route) return
     const { clientX, clientY, distance } = this.measure()
     const factor = distance / this.baseline
+    // A pinch can approach from a full overview without losing the
+    // second finger. Only a new outward pinch may leave that overview.
+    if (!overview) this.canLeaveOverview = false
+    if (overview && !this.canLeaveOverview && factor < 1) {
+      this.baseline = distance
+      return
+    }
     if (Math.abs(Math.log(factor)) < .003) return
     const first = this.first
     this.first = false
