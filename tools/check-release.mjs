@@ -1,10 +1,12 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { appendFileSync, readFileSync, readdirSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 
 const read = path => readFileSync('dist/' + path, 'utf8')
 const assets = readdirSync('dist/assets')
 const html = read('index.html')
+assert.doesNotMatch(html, /<meta\b[^>]*\bname=["']build-commit["']/i)
 const cache = read('space-cache.js')
 const shell = JSON.parse(cache.match(/^const shell = (.+)$/m)[1])
 for (const file of shell) assert.ok(read(file).length > 0, file)
@@ -21,7 +23,7 @@ for (const [section, recipients] of Object.entries(contacts)) {
   }
   assert.ok(read('sitemap.xml').includes('/' + section + '/'))
 }
-const script = html.match(/src="\.\/(assets\/index-[^"]+\.js)"/)[1]
+const script = html.match(/src="\.\/(assets\/index-[\w-]+\.js)"/)[1]
 const bytes = gzipSync(read(script)).length
 assert.ok(bytes < 310 * 1024, 'Inspect startup JS growth before raising the budget')
 const paths = new Set()
@@ -39,3 +41,10 @@ for (const shard of ['nearby', 'deep']) {
 }
 for (const name of ['Earth', 'Titan', 'Andromeda', 'Sagittarius A*', 'Cosmic microwave background']) assert.ok(names.has(name), name)
 console.log(paths.size, 'distinct destinations,', bytes, 'gzip bytes in entry JavaScript')
+
+// Check the published page and its release-specific offline cache without
+// adding source control metadata to the HTML.
+if (process.env.GITHUB_OUTPUT) {
+  const workerHash = createHash('sha256').update(cache).digest('hex')
+  appendFileSync(process.env.GITHUB_OUTPUT, `entry=${script}\nworker_hash=${workerHash}\n`)
+}

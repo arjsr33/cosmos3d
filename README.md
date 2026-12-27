@@ -1,6 +1,6 @@
 # Cosmos3D
 
-[Explore cosmos3d.org](https://cosmos3d.org/) · [Text catalogue](https://cosmos3d.org/?mode=text) · [GitHub Pages mirror](https://arjsr33.github.io/cosmos3d/) · [Contribute](CONTRIBUTING.md)
+[Explore cosmos3d.org](https://cosmos3d.org/) · [Text catalogue](https://cosmos3d.org/?mode=text) · [Contribute](CONTRIBUTING.md)
 
 Cosmos3D is a free, non-commercial astronomy project. Our goal is to build a detailed 3D model of the observable universe that anyone can explore and learn from. Start in the Solar System and zoom out to the cosmic microwave background, right in your browser without an account.
 
@@ -36,7 +36,7 @@ Beyond the Solar System, directions and distances locate objects in three dimens
 | [Privacy](https://cosmos3d.org/privacy/) and personal data requests | [privacy@cosmos3d.org](mailto:privacy@cosmos3d.org) |
 | [Private security reports](SECURITY.md) | [security@cosmos3d.org](mailto:security@cosmos3d.org) |
 
-All three addresses reach the project maintainer. Use [GitHub issues](https://github.com/arjsr33/cosmos3d/issues) for public bug reports and scientific corrections. Keep personal information and security reports private.
+Use [GitHub issues](https://github.com/arjsr33/cosmos3d/issues) for public bug reports and scientific corrections. Keep personal information and security reports private.
 
 ## Run locally
 
@@ -60,12 +60,8 @@ npm run preview
 
 The browser check also accepts a Chrome executable in `CHROME`. TypeScript, React and Three.js power the interface and renderer. Workers handle catalogue search and simulation work. Vite prepares ephemeris pages, spatial tiles and search data. A service worker caches the application and previously requested assets. Offline coverage depends on what you have visited and browser storage.
 
-## Publishing
-
-Deploy the contents of `dist/` to an HTTPS static host. The optional Node origin (`npm start` after building) also serves a precomputed survey entry point. The public deployments require no VPS. [GitHub Actions](.github/workflows/pages.yml) checks pull requests and publishes a single tested artifact to both hosts on pushes to main. The cloud credential is available only to the deployment step in the protected production environment.
-
-[Releases](https://github.com/arjsr33/cosmos3d/releases) follow semantic versioning. For a rollback, revert the affected commits on main through the same checks. Verify the build commit on both hosts. Avoid rewriting history.
+Use `npm run preview` to explore the static build in `dist/`. To test the optional Node server and its precomputed survey response, run `npm start` after building.
 
 ## Community and licensing
 
-See [AGENTS.md](AGENTS.md), the [contributor guide](CONTRIBUTING.md), [conduct policy](CODE_OF_CONDUCT.md), [security reporting](SECURITY.md) and [changelog](CHANGELOG.md). Original project code is available under the [MIT licence](LICENSE). Images, fonts, data and other dependencies retain [separate terms and credits](ATTRIBUTION.md).
+See [AGENTS.md](AGENTS.md), the [contributor guide](CONTRIBUTING.md), [conduct policy](CODE_OF_CONDUCT.md), [security reporting](SECURITY.md), [changelog](CHANGELOG.md) and [releases](https://github.com/arjsr33/cosmos3d/releases). Original project code is available under the [MIT licence](LICENSE). Images, fonts, data and other dependencies retain [separate terms and credits](ATTRIBUTION.md).

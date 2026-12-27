@@ -5,7 +5,7 @@ A correction to an object name, a keyboard test or a better citation is as usefu
 1. Fork the repository, clone your fork and create a topic branch from current main.
 2. Follow [local setup](README.md#run-locally) and [project conventions](AGENTS.md).
 3. Add a regression test or reproducible manual check. Compare interactions on a narrow touch screen and a desktop. Report the browser and any untested hardware.
-4. Run the checks in the README. Open a pull request targeting `arjsr33/cosmos3d:main` with your summary, evidence and test results. A maintainer reviews contributions. New commits dismiss stale approvals. Resolve discussions and keep the branch current.
+4. Run the checks in the README. Open a pull request against the project's `main` branch with your summary, evidence and test results. A maintainer reviews contributions. New commits dismiss stale approvals. Resolve discussions and keep the branch current.
 
 ## Science and artwork
 

@@ -17,6 +17,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      entry: ${{ steps.check.outputs.entry }}
+      worker_hash: ${{ steps.check.outputs.worker_hash }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,15 +31,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - run: npm run check:release
+      - id: check
+        run: npm run check:release
       - name: Check repository notices
         run: test -s dist/notices.txt
       - name: Test accessibility, search and offline support
         run: CHROME="$(command -v google-chrome)" npm run check:browser
-      - name: Mark the built page with the source commit
-        run: |
-          sed -i "s|<head>|<head>\\n    <meta name=\"build-commit\" content=\"$GITHUB_SHA\">|" dist/index.html
-          grep -Fq "$GITHUB_SHA" dist/index.html
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: &release >
           github.ref == 'refs/heads/main' &&
@@ -49,6 +49,9 @@ jobs:
     if: *release
     needs: build
     runs-on: ubuntu-latest
+    env: &tested_build
+      ENTRY: ${{ needs.build.outputs.entry }}
+      WORKER_HASH: ${{ needs.build.outputs.worker_hash }}
     permissions:
       pages: write
       id-token: write
@@ -58,19 +61,23 @@ jobs:
     steps:
       - id: release
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-      - name: Verify the live GitHub Pages commit
+      - name: Verify the published build
         env:
           SITE: ${{ steps.release.outputs.page_url }}
         run: &verify_site |
+          test -n "$ENTRY" && test -n "$WORKER_HASH" || exit 1
           for attempt in {1..30}; do
-            if curl -fsSL --proto '=https' --max-time 10 "${SITE%/}/?release=${GITHUB_SHA}&check=${attempt}" -o page.html &&
-               grep -Fq "<meta name=\"build-commit\" content=\"$GITHUB_SHA\">" page.html; then
-              echo "$SITE serves $GITHUB_SHA"
+            check="$RANDOM-$attempt"
+            if curl -fsSL --proto '=https' --max-time 10 "${SITE%/}/?check=$check" -o page.html &&
+               grep -Fq "src=\"./$ENTRY\"" page.html &&
+               curl -fsSL --proto '=https' --max-time 10 "${SITE%/}/space-cache.js?check=$check" -o worker.js &&
+               echo "$WORKER_HASH  worker.js" | sha256sum --check --status; then
+              echo "$SITE serves the tested build"
               exit 0
             fi
             sleep 5
           done
-          echo "::error::$SITE did not serve $GITHUB_SHA"
+          echo "::error::$SITE did not serve the tested build"
           exit 1
 
   cloudflare:
@@ -81,6 +88,7 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: build
     runs-on: ubuntu-latest
+    env: *tested_build
     permissions:
       contents: read
     environment:
@@ -110,7 +118,8 @@ jobs:
         run: |
           mkdir dist
           tar -xf artifact.tar -C dist
-          grep -Fq "$GITHUB_SHA" dist/index.html
+          grep -Fq "src=\"./$ENTRY\"" dist/index.html
+          echo "$WORKER_HASH  dist/space-cache.js" | sha256sum --check
       - name: Deploy cosmos3d
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
