@@ -1,4 +1,5 @@
 import { detailMap } from './surface-textures.ts'
+import { globeGeometry } from './globe.ts'
 import { surfaceLevel } from './detail.ts'
 import type { Surface, BodyData, Uniforms } from './bodies.ts'
 import { focus } from './view.ts'
@@ -57,10 +58,13 @@ const Surfaces = (() => {
     })
     return texture
   }
-  const sphere = new THREE.SphereGeometry(1, 48, 32)
-  const smallMoon = new THREE.SphereGeometry(1, 10, 7)
-  const globe = new THREE.SphereGeometry(1, 192, 128)
-  const levels = [new THREE.SphereGeometry(1, 16, 12), sphere, new THREE.SphereGeometry(1, 96, 64), globe]
+  const sphere = globeGeometry(48, 32)
+  const smallMoon = globeGeometry(10, 7)
+  const levels = [globeGeometry(16, 12), sphere]
+  // High-resolution geometry is shared once a disk reaches its threshold.
+  function level (index: number) {
+    return levels[index] ??= index === 2 ? globeGeometry(96, 64) : globeGeometry(192, 128)
+  }
   let detailed: Detail | null = null
 
   function map (path: string, ready?: (texture:THREE.Texture)=>void, failed?: ()=>void) {
@@ -118,7 +122,7 @@ const Surfaces = (() => {
   }
 
   function rock (data: BodyData) {
-    const geometry = new THREE.SphereGeometry(1, 64, 40)
+    const geometry = globeGeometry(64, 40)
     const points = geometry.attributes.position
     const phase = data.look.seed * 2 * Math.PI
     const smooth = data.name === 'Methone'
@@ -336,7 +340,7 @@ const Surfaces = (() => {
 
   function titanAtmosphere () {
     // The solid disk occludes the back faces except in the outer annulus.
-    const layer = new THREE.Mesh(globe, new THREE.ShaderMaterial({
+    const layer = new THREE.Mesh(level(3), new THREE.ShaderMaterial({
       vertexShader,
       fragmentShader: `
         varying vec3 normalV, eyeV;
@@ -466,9 +470,9 @@ const Surfaces = (() => {
     }
     // Preserve measured shapes and the irregular procedural silhouettes.
     if (data.procedural || data.simplified) return
-    const current = levels.indexOf(mesh.geometry as THREE.SphereGeometry)
+    const current = levels.indexOf(mesh.geometry)
     const next = surfaceLevel(radius, current)
-    if (next !== current) mesh.geometry = levels[next]
+    if (next !== current) mesh.geometry = level(next)
   }
 
   // Only the largest visible non-inspected disk can retain an additional
@@ -507,7 +511,7 @@ const Surfaces = (() => {
       if (detailed.mesh.userData.simplified) {
         detailed.mesh.geometry.dispose()
         detailed.mesh.geometry = smallMoon
-      } else if (detailed.mesh.geometry === globe) detailed.mesh.geometry = sphere
+      } else if (detailed.mesh.geometry === levels[3]) detailed.mesh.geometry = sphere
       detailed.uniforms.surface.value = detailed.preview
       detailed.uniforms.inspecting.value = false
       if (detailed.mesh.name === 'Titan') {
@@ -528,7 +532,7 @@ const Surfaces = (() => {
     if (!mesh) return
     const uniforms = mesh.material.uniforms
     if (mesh.userData.simplified) mesh.geometry = rock(mesh.userData)
-    else if (!mesh.userData.model && !mesh.userData.procedural) mesh.geometry = globe
+    else if (!mesh.userData.model && !mesh.userData.procedural) mesh.geometry = level(3)
     uniforms.inspecting.value = true
     detailed = incoming ?? { mesh, uniforms, preview: uniforms.surface.value }
     if (mesh.userData.procedural) return

@@ -119,6 +119,16 @@ function init () {
   // the same numeric values for built-in lines, rings and vertex colours.
   THREE.ColorManagement.enabled = false
   uploads.maxTextureSize = renderer.capabilities.maxTextureSize
+  // Prime the state cache before drawing. The first strip transfer saves
+  // these unpack settings and would otherwise force five GPU round trips.
+  function initTextureState () {
+    const gl = renderer.getContext() as WebGL2RenderingContext
+    for (const field of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_PIXELS,
+      gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES]) renderer.state.pixelStorei(field, 0)
+    renderer.capabilities.getMaxAnisotropy()
+  }
+  initTextureState()
+  renderer.domElement.addEventListener('webglcontextrestored', initTextureState)
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.setClearColor(0x000000, 0)
   resizeViewport()
@@ -135,6 +145,8 @@ function init () {
   debris = createDebris(solarGroup, renderer.getPixelRatio())
   createPlanets()
   const sky = createStarField()
+  // Start linking shaders together before routing and building controls.
+  renderer.compile(scene, camera)
   const routes = SpaceRoutes.create()
   const galaxy = routes.add(routes.root, 'Milky Way')
   solarRoutes = routes.addSystem(galaxy, {
@@ -348,7 +360,7 @@ function compactMoonAxis (planet: SolarBody, moons: SolarBody[]) {
   return Math.max(Math.min(axis, 29 / (1 + orbit.e)), (host.radius + planet.data.displayRadius) / (1 - orbit.e))
 }
 
-function setOrbitScale () {
+function setOrbitScale (refresh = true) {
   zoomTarget = null
   const compact = byId('orbitScale').value === 'compact'
   sun.scale.setScalar(compact ? 1.8 : 0.15)
@@ -393,7 +405,7 @@ function setOrbitScale () {
   }
   if (!inspection) cameraDistance = systemHost ? systemDistance : 56
   updateCameraPosition()
-  updateVisibility()
+  if (refresh) updateVisibility()
 }
 
 const tailAxis = new THREE.Vector3(0, -1, 0)
@@ -458,6 +470,9 @@ function updateVisibility () {
   star.label.hidden = !showSolar || !!flight
   debris.show(showSolar, byId('orbitScale').value === 'compact', belts.read())
   system.update({ visible: !!systemHost && !inspection })
+  // A direct surface route never draws the sibling labels. Mount them
+  // when the system is actually visible, including the first zoom out.
+  if (!inspection && systemHost && activeBodies.some(body => !body.label)) mountLabels()
   const active = new Set(activeBodies)
   bodies.forEach(planet => {
     if (!planet.mesh) return
@@ -474,7 +489,7 @@ function updateVisibility () {
     // In crowded systems keep the prominent labels and allow picking any moon.
     const quiet = planet.host?.dense && planet.data.simplified
     planet.named = visible && named && !quiet && !flight
-    planet.label.hidden = !planet.named
+    if (planet.label) planet.label.hidden = !planet.named
   })
 }
 
@@ -536,28 +551,28 @@ function positionPlanetLabels () {
 
 function createStarField () {
   const starsGeo = new THREE.BufferGeometry()
-  const starVertices = []
-  const starColors = []
-
-  for (let i = 0; i < 4600; i++) {
-    const star = new THREE.Vector3().setFromSphericalCoords(
+  const starVertices = new Float32Array(4600 * 3)
+  const starColors = new Float32Array(starVertices.length)
+  const star = new THREE.Vector3()
+  const color = new THREE.Color()
+  for (let i = 0; i < starVertices.length; i += 3) {
+    star.setFromSphericalCoords(
       360 + Math.random() * 120, Math.acos(2 * Math.random() - 1), Math.random() * Math.PI * 2
     )
-    starVertices.push(star.x, star.y, star.z)
+    star.toArray(starVertices, i)
 
     // Random star colors
-    const color = new THREE.Color()
     color.setHSL(Math.random() * 0.2 + 0.5, 0.55, Math.random() * 0.25 + 0.55)
-    starColors.push(color.r, color.g, color.b)
+    color.toArray(starColors, i)
   }
 
   starsGeo.setAttribute(
     'position',
-    new THREE.Float32BufferAttribute(starVertices, 3)
+    new THREE.BufferAttribute(starVertices, 3)
   )
   starsGeo.setAttribute(
     'color',
-    new THREE.Float32BufferAttribute(starColors, 3)
+    new THREE.BufferAttribute(starColors, 3)
   )
 
   const starsMat = new THREE.PointsMaterial({
@@ -581,12 +596,15 @@ function browseCatalog () {
   for (const [index, planet] of [star, ...bodies].entries()) {
     const { data } = planet
     const type = data.type || 'Planet'
-    const text = [data.name, type, data.parent, aliases[data.name]].join(' ').toLowerCase()
-    const selected = group === data.parent && systemHost && !systemHost.showAll && data.simplified
-    const match = text.includes(term) || (term.startsWith('s/') &&
-      data.name.toLowerCase().replaceAll(' ', '').includes(term.replaceAll(' ', '')))
-    const visible = [type, data.parent, 'all'].includes(group) || (group === 'overview' && (type === 'Star' || type === 'Planet'))
-    if (term ? !match : selected || !visible) continue
+    if (term) {
+      const text = [data.name, type, data.parent, aliases[data.name]].join(' ').toLowerCase()
+      if (!text.includes(term) && !(term.startsWith('s/') &&
+        data.name.toLowerCase().replaceAll(' ', '').includes(term.replaceAll(' ', '')))) continue
+    } else {
+      if (group === data.parent && systemHost && !systemHost.showAll && data.simplified) continue
+      if (group !== type && group !== data.parent && group !== 'all' &&
+        !(group === 'overview' && (type === 'Star' || type === 'Planet'))) continue
+    }
     rows.push(objectRow({
       planet, index: planet === star ? bodies.length : index - 1,
       href: solarRoutes.objects.get(planet)!.href,
@@ -621,16 +639,16 @@ function refreshSystem () {
     moonGroup.add(moon.mesh, moon.path, moon.trail)
   }
   activeBodies = [host, ...moons]
-  if (moons.some(moon => !moon.label)) mountLabels()
   system.update({ name: host.data.name, moons: moonStatus(host), dense: host.dense,
     selection: host.showAll ? 'Selected only' : 'Show all ' + host.moons.length })
   toolbar.update({ info: host.data.name + ' · ' + moonStatus(host) +
     (host.showAll && host.dense ? '. Only the main moons are labeled. Use search to find any moon.' : '. Select a moon for a close-up.') })
-  setOrbitScale()
+  // The final route decides which maps and labels are visible.
+  setOrbitScale(false)
 }
 
-function switchSystem (host: SolarBody|null, animate = false) {
-  leaveInspection()
+function switchSystem (host: SolarBody|null, animate = false, surface?: SolarBody) {
+  leaveInspection(false)
   selectCameraView(null)
   const previous = systemHost
   flight = null
@@ -659,7 +677,7 @@ function switchSystem (host: SolarBody|null, animate = false) {
     if (animate) flight = { progress: 0, start: performance.now(), entering: true }
     else moonGroup.scale.setScalar(1)
     refreshSystem()
-    Surfaces.inspect(host.mesh)
+    if (!surface) Surfaces.inspect(host.mesh)
   } else {
     toolbar.update({ info: 'Choose an object to explore its surface.' })
   }
@@ -704,14 +722,14 @@ function openSolarRoute (route: Route, animate: boolean) {
   } else {
     if (body?.host && body.data.simplified) body.host.showAll = true
     if (host !== systemHost || (flight && !body) || (!host && !body)) {
-      switchSystem(host, animate && !body)
+      switchSystem(host, animate && !body, body)
     } else {
-      leaveInspection()
+      leaveInspection(!body)
       if (body?.host && !activeBodies.includes(body)) refreshSystem()
     }
   }
-  browseCatalog()
   if (body) showBody(body)
+  browseCatalog()
   if (route.group || route.host) {
     // Make a linked list of moons or minor bodies visible on short screens.
     const panel = byId('mainPanel')
@@ -889,7 +907,6 @@ function showBody (planet: SolarBody) {
     setFeatureFocus(false)
     Solar.enter(sun, Surfaces.base)
   } else Surfaces.inspect(planet.mesh)
-  updateVisibility()
   captionHeight = byId('planetView').offsetHeight
   updateInspection(0)
 }
@@ -985,12 +1002,12 @@ function rotatePlanet (dx: number, dy: number) {
   setSpin(false)
 }
 
-function leaveInspection () {
+function leaveInspection (returning: boolean) {
   if (!inspection) return
   const { planet } = inspection
   inspection = null
   focus.update({ name: '' })
-  Surfaces.inspect(systemHost?.mesh)
+  Surfaces.inspect(returning ? systemHost?.mesh : null)
   document.body.classList.remove('inspecting')
   if (planet === star) {
     Solar.leave()
@@ -999,7 +1016,6 @@ function leaveInspection () {
   // Hidden orbits kept their clocks during inspection. Restore their current
   // transforms even when the user paused while looking at a surface.
   for (const body of activeBodies) updatePlanetPosition(body)
-  updateVisibility()
   updateCameraPosition()
 }
 

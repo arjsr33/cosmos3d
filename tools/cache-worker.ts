@@ -12,7 +12,11 @@ const origin = new URL(scope)
 worker.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(store)
-    await cache.addAll(shell.map(name => new Request(new URL(name, scope), { cache: 'reload' })))
+    // Vite fingerprints these URLs. Reuse the module, font and styles
+    // already downloaded by the first navigation. Refresh unversioned files.
+    await cache.addAll(shell.map(name => new Request(new URL(name, scope), {
+      cache: name.startsWith('assets/') ? 'force-cache' : 'reload'
+    })))
   })())
 })
 

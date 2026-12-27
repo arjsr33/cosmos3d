@@ -130,6 +130,17 @@ try {
   await page.keyboard.press('Escape')
   await page.waitForURL('**/moons/titan')
   await page.waitForFunction(() => document.title.startsWith('Titan'))
+  // A direct surface link defers sibling labels until the moon system
+  // becomes visible, including after closing a dialog.
+  const sibling = page.locator('#planetLabels button').filter({ hasText: /^Rhea$/ })
+  assert.equal(await sibling.count(), 0)
+  await page.locator('#backToSystem').click()
+  await page.waitForURL('**/planets/saturn/moons')
+  await sibling.waitFor({ state: 'attached' })
+  await page.locator('#planetLabels button').filter({ hasText: /^Titan$/ }).waitFor({ state: 'attached' })
+  await page.waitForFunction(() => document.querySelector('#textureStatus')?.textContent === '')
+  assert.equal(await page.evaluate(() => document.querySelector('#spaceCanvas').getContext('webgl2').getError()), 0)
+  console.log('Direct Titan link, deferred moon labels and return to Saturn passed')
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   await page.goto(url + '?mode=text')
   await page.keyboard.press('/')

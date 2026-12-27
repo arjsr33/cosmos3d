@@ -70,17 +70,21 @@ const Orbits = (() => {
     const n = node * radians
     const { sin, cos } = Math
 
+    // The orbital basis is fixed for every point on this path.
+    const radial = Math.sqrt(1 - e * e)
+    const cw = cos(w), sw = sin(w), cn = cos(n), sn = sin(n), ci = cos(i), si = sin(i)
+
     // Rotate orbital coordinates into J2000 ecliptic coordinates and then
     // map (X, Y, Z) to Three.js (X, Z, -Y), retaining right-handed motion.
     function point (eccentricAnomaly: number, axis = a): Vector3 {
       const x = axis * (cos(eccentricAnomaly) - e)
-      const y = axis * Math.sqrt(1 - e * e) * sin(eccentricAnomaly)
-      const u = x * cos(w) - y * sin(w)
-      const v = x * sin(w) + y * cos(w)
+      const y = axis * radial * sin(eccentricAnomaly)
+      const u = x * cw - y * sw
+      const v = x * sw + y * cw
       return [
-        u * cos(n) - v * sin(n) * cos(i),
-        v * sin(i),
-        -u * sin(n) - v * cos(n) * cos(i)
+        u * cn - v * sn * ci,
+        v * si,
+        -u * sn - v * cn * ci
       ]
     }
 

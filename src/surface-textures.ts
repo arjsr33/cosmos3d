@@ -1,7 +1,30 @@
 import * as THREE from 'three'
 
 interface Pixels { width: number, height: number, pixels: Uint8Array }
-type Job = { map: THREE.DataTexture, row: number, available: number, ready: (map: THREE.Texture) => void }
+// WebGL can read directly from the blocks transferred by the decoder.
+// Only a full re-upload (e.g. after a context loss) needs a contiguous copy.
+class SurfaceRows {
+  readonly blocks: { start: number, pixels: Uint8Array }[] = []
+  available = 0
+
+  constructor (readonly width: number, readonly height: number) {}
+
+  append (pixels: Uint8Array) {
+    this.blocks.push({ start: this.available, pixels })
+    this.available += pixels.byteLength / (4 * this.width)
+  }
+
+  get data () {
+    if (this.available !== this.height) return null
+    if (this.blocks.length === 1) return this.blocks[0].pixels
+    const full = new Uint8Array(this.width * this.height * 4)
+    for (const block of this.blocks) full.set(block.pixels, block.start * this.width * 4)
+    this.blocks.splice(0, this.blocks.length, { start: 0, pixels: full })
+    return full
+  }
+}
+
+type Job = { map: THREE.DataTexture, row: number, rows: SurfaceRows, ready: (map: THREE.Texture) => void }
 
 // A 4096 × 2048 map is 32 MiB after decoding. Submit at most one strip
 // across all pending maps each frame, even if several downloads finish at once.
@@ -9,22 +32,19 @@ export class SurfaceUploads {
   maxTextureSize = 0
   private stripMiB = 2
   private readonly queue: Job[] = []
-  private readonly region = new THREE.Box2()
+  private readonly region = new THREE.Box2(new THREE.Vector2())
   private readonly offset = new THREE.Vector2()
   private readonly source = new THREE.DataTexture()
 
   get busy () { return this.queue.length > 0 }
 
   add (map: THREE.DataTexture, { width, height, pixels }: Pixels, ready: Job['ready']) {
-    // Keep a complete CPU copy for context restoration. A single block
-    // transfers ownership directly. Larger maps arrive in bottom-up order.
-    const size = width * height * 4
-    const data = pixels.byteLength === size ? pixels : new Uint8Array(size)
-    if (data !== pixels) data.set(pixels)
-    map.image = { width, height, data }
+    const rows = new SurfaceRows(width, height)
+    rows.append(pixels)
+    map.image = rows
     map.source.dataReady = false
     map.needsUpdate = true
-    const job = { map, row: 0, available: pixels.byteLength / (width * 4), ready: (texture: THREE.Texture) => {
+    const job = { map, row: 0, rows, ready: (texture: THREE.Texture) => {
       map.removeEventListener('dispose', cancel)
       ready(texture)
     } }
@@ -37,11 +57,8 @@ export class SurfaceUploads {
     map.addEventListener('dispose', cancel)
     return {
       cancel,
-      append (block: Uint8Array) {
-        data.set(block, job.available * width * 4)
-        job.available += block.byteLength / (width * 4)
-      },
-      get complete () { return job.available === height }
+      append (block: Uint8Array) { rows.append(block) },
+      get complete () { return rows.available === height }
     }
   }
 
@@ -52,13 +69,23 @@ export class SurfaceUploads {
 
   step (renderer: Pick<THREE.WebGLRenderer, 'copyTextureToTexture'>) {
     const job = this.queue[0]
-    if (!job || job.row === job.available) return
-    const { map, row } = job
-    const { width, height } = map.image
-    const end = Math.min(job.available, row + Math.max(1, Math.floor(this.stripMiB * 1024 * 1024 / (4 * width))))
-    this.source.image = map.image
-    this.region.min.set(0, row)
-    this.region.max.set(width, end)
+    if (!job || job.row === job.rows.available) return
+    const { map, row, rows } = job
+    const { width, height } = rows
+    const stride = 4 * width
+    const block = rows.blocks.find(b => row < b.start + b.pixels.byteLength / stride)!
+    const startByte = (row - block.start) * stride
+    // The first write also commits the GPU backing store. Keep it small
+    // on large surfaces, then ramp up as the driver accepts rows.
+    const first = row === 0 && height * stride >= 8 * 1024 * 1024
+    const bytes = first ? 64 * 1024 : this.stripMiB * 1024 * 1024
+    const budget = Math.max(1, Math.floor(bytes / stride))
+    const strip = block.pixels.subarray(startByte, startByte + budget * stride)
+    const count = strip.byteLength / stride
+    const end = row + count
+    // The source starts at zero, the destination advances down the map.
+    this.source.image = { width, height: count, data: strip }
+    this.region.max.set(width, count)
     this.offset.set(0, row)
     // Allocate the complete mip chain once. Only generate it after the final strip.
     map.mipmapsAutoUpdate = end === height
@@ -66,8 +93,8 @@ export class SurfaceUploads {
     renderer.copyTextureToTexture(this.source, map, this.region, this.offset)
     // Bound the next submission using the time spent on this driver.
     const cost = performance.now() - start
-    if (cost > 4) this.stripMiB = 2
-    else if (cost < 2) this.stripMiB = 4
+    if (first || cost > 2) this.stripMiB = 2
+    else if (cost < 1) this.stripMiB = 4
     this.source.image = { width: 0, height: 0, data: null }
     job.row = end
     if (end === height) {

@@ -1,3 +1,4 @@
+import { globeGeometry } from './globe.ts'
 import { detailMap } from './surface-textures.ts'
 import { sunlight, focus } from './view.ts'
 import type { Uniforms } from './bodies.ts'
@@ -9,7 +10,7 @@ type Sun = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
 interface SolarView {
   sun: Sun
   base: string
-  geometry: THREE.SphereGeometry
+  geometry: THREE.BufferGeometry
   material: THREE.ShaderMaterial
   halo: Sun
   uniforms: Uniforms
@@ -148,7 +149,7 @@ const Solar = (() => {
       radius: { value: 0 }, photosphere: { value: true }
     }
     const activity = motion.create(uniforms)
-    const geometry = new THREE.SphereGeometry(1, 192, 128)
+    const geometry = globeGeometry(192, 128)
     const material = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader })
     const halo = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
       uniforms, vertexShader, fragmentShader, defines: { HALO: 1 },
