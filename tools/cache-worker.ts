@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 // The compiler injects the release identifier. Scope cache names by site
-// path as several Pages projects can share one origin.
+// path as several sites can share one origin.
 declare const revision: string
 declare const shell: string[]
 const worker = self as unknown as ServiceWorkerGlobalScope

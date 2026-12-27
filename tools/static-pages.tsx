@@ -19,7 +19,7 @@ export async function staticPages (dir: string) {
     const html = page
       .replaceAll('href="./', 'href="../')
       .replace(/href="#\/([a-z]+)"/g, 'href="../$1/"')
-      // Keep public contact links usable without Cloudflare's JavaScript decoder.
+      // Exclude public mail links from email obfuscation so they work without JavaScript.
       .replace(/<a href="mailto:[^"]+@cosmos3d\.org">[^<]+<\/a>/g, '<!--email_off-->$&<!--/email_off-->')
     await writeFile(dir + '/' + key + '/index.html', '<!doctype html>' + html)
   }

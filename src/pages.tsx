@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { version } from '../package.json'
 
 export const repository = 'https://github.com/arjsr33/cosmos3d'
 export const sections = {
@@ -46,7 +45,7 @@ function About () {
     <p>Sources include <a href="https://ssd.jpl.nasa.gov/">JPL</a>, the <a href="https://exoplanetarchive.ipac.caltech.edu/">NASA Exoplanet Archive</a>, <a href="https://cds.unistra.fr/">CDS</a>, <a href="https://www.sdss.org/">SDSS</a> and ESA’s Planck mission. Individual panels identify imagery, models, catalogue editions and adaptations.</p>
     <p>Original code is MIT licensed. Images, fonts and datasets have separate terms. See the <a href={repository + '/blob/main/ATTRIBUTION.md'}>credits and source licences</a>.</p>
     <p><a href="./notices.txt">Licences and notices</a></p>
-    <p>Version {version} · <a href={repository}>Source on GitHub</a> · <a href="#/contribute">Contribute</a></p>
+    <p><a href={repository}>Source on GitHub</a> · <a href="#/contribute">Contribute</a></p>
   </>
 }
 
@@ -80,7 +79,7 @@ export function Article ({ section }: { section: Section }) {
     <p>To report a barrier or request an alternative format, email <Email to="contact" />. You can also open a <a href={repository + '/issues/new'}>public accessibility issue</a>. Sharing the page, device and task helps us reproduce the issue.</p>
   </>
   return <>
-    <p>Help improve the catalogue, correct a scientific detail, test accessibility or contribute code. Start at <a href={repository}>arjsr33/cosmos3d</a>.</p>
+    <p>Help improve the catalogue, correct a scientific detail, test accessibility or contribute code. Visit the <a href={repository}>Cosmos3D repository</a> to get started.</p>
     <ol><li>Check <a href={repository + '/issues'}>open issues</a>. For a correction, include the object link and a primary source.</li>
     <li>Fork the repository and follow the <a href={repository + '/blob/main/CONTRIBUTING.md'}>contributor guide</a>.</li>
     <li>Submit a pull request with test results, source references and permission details for any new assets.</li></ol>
