@@ -105,6 +105,7 @@ interface SurveyFeature {
 interface Galaxy {
   raw: string
   pgc: number
+  individualDistance?: number
   arcmin: number
   photos: Photo[]
   stars: AtlasNode[]

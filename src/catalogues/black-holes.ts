@@ -61,7 +61,7 @@ const BlackHoles: import('../datasets.ts').HoleRow[] = [
   {"name":"GRS 1915+105","code":"GRS 1915+105","source":"CatNoir","kind":"X-ray binary","mass":14.0,"host":"mw","lb":[45.36578,-0.2191],"days":33.5,"grade":"A","pc":9400,"err":800},
   {"name":"GRS 1124-684","code":"GRS 1124-684","source":"CatNoir","kind":"X-ray binary","mass":11.0,"host":"mw","lb":[295.30042,-7.07271],"days":0.43260249,"grade":"A","pc":4950,"err":650},
   {"name":"XTE J1118+480","code":"XTE J1118+480","source":"CatNoir","kind":"X-ray binary","mass":7.46,"host":"mw","lb":[157.66099,62.32049],"days":0.1699337,"grade":"A","pc":1720,"err":100},
-  {"name":"A0620-00","code":"3A 0620-003","source":"CatNoir","kind":"X-ray binary","mass":6.61,"host":"mw","lb":[209.338,-6.223],"days":0.32301415,"grade":"A","pc":1060,"err":100},
+  {"name":"A0620-00","code":"3A 0620-003","source":"CatNoir","kind":"X-ray binary","mass":6.61,"host":"mw","lb":[209.95626,-6.53968],"days":0.32301415,"grade":"A","pc":1060,"err":100},
   {"name":"MAXI J1305-704","code":"MAXI J1305-704","source":"CatNoir","kind":"X-ray binary","mass":9.0,"host":"mw","lb":[304.23781,-7.61894],"days":0.394,"grade":"B","pc":7500,"err":1500},
   {"name":"V404 Cygni","code":"GS 2023+338","source":"CatNoir","kind":"X-ray binary","mass":9.0,"host":"mw","lb":[73.11877,-2.09146],"days":6.4714,"grade":"A","pc":2390,"err":140},
   {"name":"GRO J1655-40","code":"GRO J1655-40","source":"CatNoir","kind":"X-ray binary","mass":6.86,"host":"mw","lb":[344.98193,2.45598],"days":2.621928,"grade":"A","pc":3200,"err":500},

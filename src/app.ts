@@ -364,9 +364,10 @@ function setOrbitScale (refresh = true) {
   zoomTarget = null
   const compact = byId('orbitScale').value === 'compact'
   sun.scale.setScalar(compact ? 1.8 : 0.15)
-  const moons = systemHost ? activeBodies.slice(1) : []
+  const moons = systemHost ? deferredMoons ?? activeBodies.slice(1) : []
   const kmScale = moons.length ? 30 / Math.max(...moons.map(({ orbit }) => orbit.a * (1 + orbit.e))) : 1
-  activeBodies.forEach(planet => {
+  const scaled = systemHost && deferredMoons ? [systemHost, ...deferredMoons] : activeBodies
+  scaled.forEach(planet => {
     const { orbit, data, mesh, path, trail } = planet
     if (planet === systemHost) {
       planet.axis = 0
@@ -382,6 +383,7 @@ function setOrbitScale (refresh = true) {
       planet.axis = compact ? (data.compactAxis ?? orbit.a) : orbit.a
       planet.radius = compact ? data.displayRadius : data.displayRadius * Math.min(0.5, orbit.a * 0.1)
     }
+    if (deferredMoons && !activeBodies.includes(planet)) return
     mesh.material.uniforms.localSystem.value = !!systemHost
     mesh.scale.set(1, data.polar / data.equatorial, data.depth ?? 1).multiplyScalar(planet.radius)
     if (planet !== systemHost && (planet.plottedOrbit !== orbit || planet.plottedAxis !== planet.axis)) {
@@ -628,17 +630,22 @@ function moonStatus (host: SolarBody) {
   return `${total} known ${noun} · ${shown}`
 }
 
-function refreshSystem () {
+// A direct surface link only needs the target mesh. Compute scale from the
+// complete orbit list so its size is identical when returning to the system.
+let deferredMoons: SolarBody[] | undefined
+function refreshSystem (surface?: SolarBody) {
   const host = systemHost!
   const moons = (host.showAll ? host.moons : host.featured).slice()
   for (const moon of moons) if (!moon.orbit) initializeOrbit(moon)
   moons.sort((a, b) => a.orbit.a - b.orbit.a)
   moonGroup.clear()
-  for (const moon of moons) {
+  deferredMoons = surface ? moons : undefined
+  const visible = surface ? moons.filter(moon => moon === surface) : moons
+  for (const moon of visible) {
     if (!moon.mesh) createBodyGraphics(moon)
     moonGroup.add(moon.mesh, moon.path, moon.trail)
   }
-  activeBodies = [host, ...moons]
+  activeBodies = [host, ...visible]
   system.update({ name: host.data.name, moons: moonStatus(host), dense: host.dense,
     selection: host.showAll ? 'Selected only' : 'Show all ' + host.moons.length })
   toolbar.update({ info: host.data.name + ' · ' + moonStatus(host) +
@@ -654,6 +661,7 @@ function switchSystem (host: SolarBody|null, animate = false, surface?: SolarBod
   flight = null
   if (previous) {
     moonGroup.clear()
+    deferredMoons = undefined
     solarGroup.add(previous.mesh)
     systemHost = null
     solarGroup.scale.setScalar(1)
@@ -676,7 +684,7 @@ function switchSystem (host: SolarBody|null, animate = false, surface?: SolarBod
     scene.add(host.mesh)
     if (animate) flight = { progress: 0, start: performance.now(), entering: true }
     else moonGroup.scale.setScalar(1)
-    refreshSystem()
+    refreshSystem(surface)
     if (!surface) Surfaces.inspect(host.mesh)
   } else {
     toolbar.update({ info: 'Choose an object to explore its surface.' })
@@ -725,7 +733,7 @@ function openSolarRoute (route: Route, animate: boolean) {
       switchSystem(host, animate && !body, body)
     } else {
       leaveInspection(!body)
-      if (body?.host && !activeBodies.includes(body)) refreshSystem()
+      if (deferredMoons || (body?.host && !activeBodies.includes(body))) refreshSystem(body)
     }
   }
   if (body) showBody(body)
@@ -907,7 +915,7 @@ function showBody (planet: SolarBody) {
     setFeatureFocus(false)
     Solar.enter(sun, Surfaces.base)
   } else Surfaces.inspect(planet.mesh)
-  captionHeight = byId('planetView').offsetHeight
+  // ResizeObserver supplies the caption size without a forced layout here.
   updateInspection(0)
 }
 

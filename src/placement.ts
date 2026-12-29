@@ -251,7 +251,7 @@ const Placement = (() => {
       group.nest && ['2MASS nest', String(group.nest)],
       shared && ['Depth from', group.name],
       group.error && ['Group distance error', '±' + group.error + '%'],
-      shared && item.error && ['Individual estimate', num(item.distance) + ' ly ± ' + item.error + '%']
+      shared && item.individualDistance && ['Individual estimate', num(item.individualDistance) + ' ly' + (item.error ? ' ± ' + item.error + '%' : '')]
     ], [
       shared && 'We retain the individual sky direction and set radial distance equal to the group distance. This flattens the group along the line of sight.',
       group.sloan && 'The galaxy directions use the standard rotation from equatorial coordinates to Galactic longitude and latitude.',

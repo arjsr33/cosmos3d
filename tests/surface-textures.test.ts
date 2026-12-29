@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Box2, DataTexture, Vector2, type Texture, type WebGLRenderer } from 'three'
-import { SurfaceUploads } from '../src/surface-textures.ts'
+import { SurfaceCache, SurfaceUploads } from '../src/surface-textures.ts'
 
 test('a large surface swaps only after all RGBA rows were copied and the last strip built mipmaps', () => {
   const uploads = new SurfaceUploads()
@@ -150,5 +150,37 @@ test('a large texture starts with a small allocation pass, then resumes on the n
   assert.deepEqual(sizes, [65536, 2097152])
   assert.deepEqual(offsets, [0, 4])
   map.dispose()
+  assert.equal(uploads.busy, false)
+})
+
+test('idle surfaces keep full pixels, transfer ownership once and evict the oldest within budget', () => {
+  const cache = new SurfaceCache(8)
+  const disposed: string[] = []
+  function map (url: string) {
+    const texture = new DataTexture(new Uint8Array([4, 3, 2, 1]), 1, 1)
+    texture.addEventListener('dispose', () => disposed.push(url))
+    cache.remember(url, texture)
+    cache.release(texture)
+    return texture
+  }
+  const a = map('a')
+  map('b')
+  assert.equal(cache.take('a'), a)
+  assert.equal(cache.take('a'), undefined)
+  cache.release(a)
+  map('c')
+  assert.deepEqual(disposed, ['b'])
+  cache.trim(4)
+  assert.deepEqual(disposed, ['b', 'a'])
+  cache.trim(Infinity)
+  assert.deepEqual(disposed, ['b', 'a', 'c'])
+})
+
+test('a partial texture cannot return as a cache hit on a quick revisit', () => {
+  const cache = new SurfaceCache(16)
+  const uploads = new SurfaceUploads()
+  const map = new DataTexture()
+  uploads.add(map, { width: 1, height: 2, pixels: new Uint8Array(4) }, () => assert.fail())
+  cache.release(map)
   assert.equal(uploads.busy, false)
 })

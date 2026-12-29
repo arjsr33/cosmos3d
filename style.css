@@ -1603,7 +1603,6 @@ body.controls-hidden:not(.awake) .survey-dots { visibility: hidden; }
 }
 #stellarLabels .collection::before { display: none; }
 #stellarLabels .collection.local-group { background: #312411ed; color: #ffde9e; border-color: #ffcd70aa; }
-#fieldStatus { color: #ffda96; }
 body.controls-hidden:not(.awake) #stellarLabels { opacity: 0; }
 
 .flow-toggle { display: flex; align-items: center; gap: 8px; margin-top: 14px; cursor: pointer; }
@@ -1805,3 +1804,25 @@ body.low-motion *, body.low-motion *::before, body.low-motion *::after {
 .text-atlas > div { max-width: 40rem; margin: 7vh auto; padding: 1.25rem; overflow-wrap: anywhere; }
 .text-atlas p, .text-atlas section { margin-block: 1rem; }
 .text-atlas a { color: #93dbff; }
+
+.galaxy-image { transform-origin: top left; }
+.galaxy-image.magnified { mask-image: none; }
+.field-finder {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -48px);
+  z-index: 1; width: min(92%, 340px); text-align: center; color: #c0dcf2;
+  font: 13px/1.6 system-ui, sans-serif; text-shadow: 0 1px 4px #040a1b;
+}
+.field-finder::before {
+  content: ""; display: block; width: 94px; height: 94px; margin: 0 auto 14px;
+  border: 1px solid #8bd8ff8c; border-radius: 50%;
+  background:
+    radial-gradient(circle, #cef1ff 2px, transparent 3px 17px, #8bd8ff8c 18px, transparent 19px),
+    linear-gradient(#8bd8ff66,#8bd8ff66) center / 1px 100% no-repeat,
+    linear-gradient(#8bd8ff66,#8bd8ff66) center / 100% 1px no-repeat;
+}
+.field-finder strong { display: block; font-size: 18px; color: #fff; }
+.field-finder span { display: block; font-variant-numeric: tabular-nums; }
+.field-finder button {
+  pointer-events: auto; margin-top: 10px; padding: 9px 16px; border-radius: 8px;
+  border: 1px solid #5b8db8; background: #112943; color: white; cursor: pointer;
+}

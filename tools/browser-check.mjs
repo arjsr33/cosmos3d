@@ -141,6 +141,22 @@ try {
   await page.waitForFunction(() => document.querySelector('#textureStatus')?.textContent === '')
   assert.equal(await page.evaluate(() => document.querySelector('#spaceCanvas').getContext('webgl2').getError()), 0)
   console.log('Direct Titan link, deferred moon labels and return to Saturn passed')
+  // Exercise a real unbundled field without depending on survey availability.
+  const field = 'https://skyserver.sdss.org/**'
+  let attempts = 0
+  await page.route(field, route => ++attempts === 1
+    ? route.abort()
+    : route.fulfill({ path: 'textures/galaxies/s21394.webp', contentType: 'image/webp' }))
+  await page.goto(url + '#/cosmic-web/scl-61/group-914/galaxy-19628')
+  const finder = page.locator('.field-finder')
+  await finder.getByRole('button', { name: 'Retry image' }).waitFor()
+  assert.match(await finder.textContent(), /Galaxy 19628.*202.7959.*-1.7273/)
+  await finder.getByRole('button').click()
+  await page.locator('.galaxy-image.expanded.loaded[alt="Galaxy 19628"]').waitFor()
+  assert.equal(await finder.count(), 0)
+  assert.equal(attempts, 2)
+  await page.unroute(field)
+  console.log('Survey outage, catalogue position and successful retry passed')
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   await page.goto(url + '?mode=text')
   await page.keyboard.press('/')

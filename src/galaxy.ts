@@ -4,6 +4,7 @@ import { fillDust } from './fill-dust.ts'
 import type { AtlasNode, PlacedLabel, View, Sky } from './atlas.ts'
 import * as THREE from 'three'
 import { Stellar } from './stellar.ts'
+import { detailMap } from './surface-textures.ts'
 import { Surfaces } from './surfaces.ts'
 
 type Overlay = View & {
@@ -24,9 +25,14 @@ function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixel
   // In the annotated SSC2008-10b1, the Sun is 19.2% of the image width
   // below the center. PIA10748 is the same view without labels.
   const width = Stellar.centerDistance / .192
-  const map = new THREE.TextureLoader().load(Surfaces.base + 'milky-way.webp')
+  const preview = new THREE.TextureLoader().load(Surfaces.base + 'galaxies/mw-small.webp')
   const extent = { value: 1 }
-  const image = { value: map }
+  const image: THREE.IUniform<THREE.Texture> = { value: preview }
+  detailMap(Surfaces.base + 'milky-way.webp', map => {
+    image.value = map
+    preview.dispose()
+    invalidate()
+  })
   const disc = new THREE.Mesh(new THREE.PlaneGeometry(width, width), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { image, extent },
@@ -144,7 +150,7 @@ function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixel
     const { clientWidth: w, clientHeight: h } = renderer.domElement
     // The map is static between gestures. Keep the last frame until a
     // projection, highlight or texture changes. Always draw during blending.
-    const view = [w, h, tilt, azimuth, span, focus, highlight, anchor.x, anchor.y, anchor.z, map.version]
+    const view = [w, h, tilt, azimuth, span, focus, highlight, anchor.x, anchor.y, anchor.z, image.value.version]
     if (!group && previous && view.every((v, i) => v === previous![i])) return null
     previous = !group && span > 1 ? view : null
     const short = Math.min(w, h)
@@ -176,7 +182,10 @@ function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixel
       field.material.opacity *= group.fade
     }
     pins.visible = !group
-    renderer.render(scene, camera)
+    // The DOM photo fills the view once the 3D backdrop has faded out.
+    // Avoid shading an invisible disc and dust field on every pan/pinch.
+    if (group?.fade === 0) renderer.clear()
+    else renderer.render(scene, camera)
     if (group) return group.project(camera, w, h, d)
 
     // Project catalogue positions for both hit testing and label decluttering.

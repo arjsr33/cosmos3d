@@ -35,11 +35,14 @@ for (const shard of ['nearby', 'deep']) {
   assert.ok(gzipSync(data).length < 2500000, 'Review search transfer size')
   for (const [name, kind, href] of JSON.parse(data)) {
     assert.ok(name && kind && href.startsWith('#/') && !paths.has(href), href)
+    if (name === 'GW170817') assert.equal(kind, 'Merger event')
+    if (name === 'Gaia BHOI-027') assert.equal(kind, 'Black hole candidate')
+    if (name === 'Sagittarius A*') assert.equal(kind, 'Black hole')
     paths.add(href)
     names.add(name)
   }
 }
-for (const name of ['Earth', 'Titan', 'Andromeda', 'Sagittarius A*', 'Cosmic microwave background']) assert.ok(names.has(name), name)
+for (const name of ['Earth', 'Titan', 'Andromeda', 'Sagittarius A*', 'GW170817', 'Gaia BHOI-027', 'Cosmic microwave background']) assert.ok(names.has(name), name)
 console.log(paths.size, 'distinct destinations,', bytes, 'gzip bytes in entry JavaScript')
 
 // Check the published page and its release-specific offline cache without

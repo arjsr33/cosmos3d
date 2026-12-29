@@ -24,6 +24,51 @@ class SurfaceRows {
   }
 }
 
+// Only completed, unbound textures can be reused. Account for CPU backing
+// pixels here. With mipmaps the corresponding GPU storage is about 4/3 as large.
+export class SurfaceCache {
+  private readonly idle = new Map<string, { map: THREE.Texture, bytes: number }>()
+  private readonly complete = new WeakMap<THREE.Texture, string>()
+  private bytes = 0
+
+  constructor (private readonly budget: number) {}
+
+  remember (url: string, map: THREE.Texture) {
+    this.complete.set(map, url)
+  }
+
+  take (url: string) {
+    const hit = this.idle.get(url)
+    if (!hit) return
+    this.idle.delete(url)
+    this.bytes -= hit.bytes
+    return hit.map
+  }
+
+  trim (incoming = 0) {
+    for (const [url] of this.idle) {
+      if (this.bytes + incoming <= this.budget) break
+      this.take(url)!.dispose()
+    }
+  }
+
+  release (map?: THREE.Texture | null) {
+    if (!map) return
+    const url = this.complete.get(map)
+    if (!url || !map.image) return map.dispose()
+    const { width, height } = map.image as { width: number, height: number }
+    const bytes = width * height * 4
+    if (!(bytes > 0 && bytes <= this.budget)) return map.dispose()
+    this.take(url)?.dispose()
+    this.trim(bytes)
+    this.idle.set(url, { map, bytes })
+    this.bytes += bytes
+  }
+}
+
+// Room for Jupiter and its storm tile. Reserve space as the next map arrives.
+export const surfaces = new SurfaceCache(36 * 1024 * 1024)
+
 type Job = { map: THREE.DataTexture, row: number, rows: SurfaceRows, ready: (map: THREE.Texture) => void }
 
 // A 4096 × 2048 map is 32 MiB after decoding. Submit at most one strip
@@ -39,6 +84,7 @@ export class SurfaceUploads {
   get busy () { return this.queue.length > 0 }
 
   add (map: THREE.DataTexture, { width, height, pixels }: Pixels, ready: Job['ready']) {
+    surfaces.trim(width * height * 4)
     const rows = new SurfaceRows(width, height)
     rows.append(pixels)
     map.image = rows
@@ -63,6 +109,7 @@ export class SurfaceUploads {
   }
 
   restore () {
+    surfaces.trim(Infinity)
     // A restored context has none of the previously submitted rows.
     for (const job of this.queue) job.row = 0
   }
@@ -140,8 +187,18 @@ function decoder () {
 // Only promote the surface once the last strip and its mipmaps are ready.
 // Browsers without offscreen decoding retain the standard Three.js path.
 export function detailMap (url: string, ready: Job['ready'], failed?: () => void) {
+  const cached = surfaces.take(url)
+  if (cached) {
+    // Match the asynchronous loader contract even for an already resident map.
+    queueMicrotask(() => ready(cached))
+    return cached
+  }
+  const onReady = (texture: THREE.Texture) => {
+    surfaces.remember(url, texture)
+    ready(texture)
+  }
   const thread = decoder()
-  if (!thread) return loader.load(url, ready, undefined, failed)
+  if (!thread) return loader.load(url, onReady, undefined, failed)
   const map = new THREE.DataTexture()
   map.generateMipmaps = true
   map.minFilter = THREE.LinearMipmapLinearFilter
@@ -157,7 +214,7 @@ export function detailMap (url: string, ready: Job['ready'], failed?: () => void
   pending.set(id, data => {
     if (data) {
       if (transfer) transfer.append(data.pixels)
-      else transfer = uploads.add(map, data, ready)
+      else transfer = uploads.add(map, data, onReady)
       if (transfer.complete) pending.delete(id)
       return
     }
@@ -176,7 +233,7 @@ export function detailMap (url: string, ready: Job['ready'], failed?: () => void
         ctx.setTransform(1, 0, 0, -1, 0, height)
         ctx.drawImage(image, 0, 0)
         const pixels = new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer)
-        uploads.add(map, { width, height, pixels }, ready)
+        uploads.add(map, { width, height, pixels }, onReady)
       } catch { failed?.() }
     }
     image.onerror = () => { if (!request.signal.aborted) failed?.() }

@@ -1,3 +1,4 @@
+import { loadGalaxy } from './galaxy-image.ts'
 import { timeDescription, timeRates } from './playback.ts'
 import { motion } from './motion.ts'
 import { Fragment, useReducer, type CSSProperties, type ReactNode } from 'react'
@@ -859,10 +860,6 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     } else {
       if (g.nucleus) row(panel, g.nucleus, 'Central black hole', fmt(g.nucleus.mass) + ' M☉')
       if (credit === Virgo.legacy) link(panel, credit, 'https://www.legacysurvey.org/acknowledgment/', 'deep-source')
-      if (url === g.photos[photo][1]) {
-        render('fieldStatus', 'Loading the survey field…')
-        panel.push(<div className="deep-note" id="fieldStatus"><Slot name="fieldStatus" /></div>)
-      }
     }
     note(description)
     if (features) {
@@ -882,8 +879,8 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       if (g.mag != null) fact(facts, g.region.sloan ? 'r magnitude' : g.region.basin ? 'K magnitude' : 'B magnitude', g.mag)
       fact(facts, 'Map distance', ly(g.region.distance))
       note(g.region.sloan ? 'The image uses the observed sky position. The 3D map uses the group’s comoving distance.' :
-        g.error ? 'Individual distance uncertainty ±' + g.error + '%. The map uses the group distance.' :
-        'The distance shown is the group estimate. This catalogue gives no separate distance for the galaxy.')
+        g.individualDistance ? 'Individual estimate ' + ly(g.individualDistance) + (g.error ? ' ± ' + g.error + '%' : '') + '. The map uses the group distance.' :
+        'The map uses the group distance. No individual distance is included in this selection.')
       link(panel, 'Return to ' + g.region.name, g.region.route.href, 'deep-action')
       if (g.region.basin) groupCredit(g.region)
       else link(panel, 'Kourkchi & Tully · Catalogue ↗', Virgo.catalog, 'deep-source')
@@ -1068,40 +1065,26 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       : { ...local, span: filter === 'Milky Way' && !query ? local.span : Math.max(local.span, furthest * 2.6) }, animate ? 1000 : 0)
   }
 
+  const promotions = new WeakMap<HTMLImageElement, (finder: boolean) => void>()
   function photoElement (g: AtlasNode, large: boolean) {
     const id = large ? g.photos[photo][1] : g.id
     const cached = graphics.get(g)
-    const reuse = cached instanceof HTMLImageElement && cached.dataset.id === id
-    const image = reuse ? cached : node('img', layer, '', 'galaxy-image')
-    if (!reuse) {
+    let image: HTMLImageElement
+    if (cached instanceof HTMLImageElement && cached.dataset.id === id) image = cached
+    else {
+      if (cached?.nextElementSibling?.classList.contains('field-finder')) cached.nextElementSibling.remove()
       cached?.remove()
+      image = node('img', layer, '', 'galaxy-image')
       image.alt = g.name
-      image.onload = () => image.classList.add('loaded')
-      if (id.startsWith('https://')) {
-        image.dataset.full = 'true'
-        image.onload = () => {
-          image.classList.add('loaded')
-          if (image.isConnected && g === selected) render('fieldStatus', null)
-        }
-        image.onerror = () => {
-          if (!image.isConnected || g !== selected) return
-          const retry = () => {
-            render('fieldStatus', 'Loading the survey field…')
-            image.src = id
-          }
-          render('fieldStatus', <>The survey did not respond. <button type="button" onClick={retry}>Retry</button></>)
-        }
-        image.src = id
-      } else image.src = base + id + '-small.webp'
       image.dataset.id = id
+      const remote = id.startsWith('https://')
+      promotions.set(image, loadGalaxy(image, g, remote ? id : base + id + '.webp', () => { dirty = true },
+        remote ? undefined : base + id + '-small.webp'))
       graphics.set(g, image)
     }
-    if (large && !image.dataset.full) {
-      image.dataset.full = 'true'
-      const full = new Image()
-      full.onload = () => { image.src = full.src }
-      full.onerror = () => { delete image.dataset.full }
-      full.src = base + id + '.webp'
+    if (large) {
+      promotions.get(image)?.(mode === 'photo' && selected === g)
+      promotions.delete(image)
     }
     return image
   }
@@ -1149,9 +1132,19 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
   function place (element: HTMLElement, x: number, y: number, width: number, height: number, opacity: number) {
     const style = element.style
     style.opacity = String(opacity)
-    style.width = width + 'px'
-    style.height = height + 'px'
-    style.transform = 'translate3d(' + (x - width / 2) + 'px,' + (y - height / 2) + 'px,0)'
+    const translate = 'translate3d(' + (x - width / 2) + 'px,' + (y - height / 2) + 'px,0)'
+    if (element.classList.contains('galaxy-image')) {
+      // Scale the decoded image without resizing its layout box on each input.
+      const w = (element as HTMLImageElement).naturalWidth || 1
+      const h = (element as HTMLImageElement).naturalHeight || 1
+      style.width = w + 'px'
+      style.height = h + 'px'
+      style.transform = translate + ' scale(' + width / w + ',' + height / h + ')'
+    } else {
+      style.width = width + 'px'
+      style.height = height + 'px'
+      style.transform = translate
+    }
   }
 
   function project (lens: THREE.PerspectiveCamera, w: number, h: number, depth: number) {
@@ -1248,6 +1241,8 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
         const y = at.y + (large ? panY * imageHeight * detail : 0)
         place(image, x, y, width, width * ratio, large ? (g.region && !g.featured ? detail : 1) : visibility)
         image.classList.toggle('expanded', detail > .5)
+        // A radial fade masks genuine survey pixels when panning to a corner.
+        image.classList.toggle('magnified', detail > .94 && zoom > 1.25)
         if (large && isPhoto && g.stars && detail > .94) plotStars(g, x, y, width, width * ratio, w, h, mark)
         if ((isGroup || isCluster) && outer < .5 && visibility > .07 && !returning) {
           const radius = Math.max(14, width * (g.id === 'm31' ? .25 : .28))

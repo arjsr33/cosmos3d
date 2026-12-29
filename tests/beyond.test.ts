@@ -282,3 +282,24 @@ test('each CF4 flow basin has finite sampled paths in the map frame', () => {
     }
   }
 })
+
+test('the corrected sightlines agree with the CatNoir and nearby-group equatorial coordinates', () => {
+  const atlas = virgo.build(fields, sky, routes.create(), () => {})
+  const dwarf = atlas.galaxies.find(g => g.pgc === 5067387)!
+  const binary = objects.find(b => b.name === 'A0620-00')!
+  // Compare unit vectors after rotating the source ICRS direction to Galactic axes.
+  function check (ra: number, dec: number, l: number, b: number) {
+    const rad = Math.PI / 180
+    const x = Math.cos(ra * rad) * Math.cos(dec * rad)
+    const y = Math.sin(ra * rad) * Math.cos(dec * rad)
+    const z = Math.sin(dec * rad)
+    const xyz = sky.position(l, b, 1)
+    assert.ok(Math.hypot(
+      xyz[0] + .494109428 * x - .44482963 * y + .746982245 * z,
+      xyz[1] + .867666149 * x + .198076373 * y - .455983776 * z,
+      xyz[2] - sky.centerDistance - .05487556 * x - .87343709 * y - .483835016 * z
+    ) < 2e-6)
+  }
+  check(dwarf.ra, dwarf.dec, dwarf.l, dwarf.b)
+  check(95.685593, -.3456362, binary.lb[0], binary.lb[1])
+})

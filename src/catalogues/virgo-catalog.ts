@@ -835,7 +835,7 @@ const VirgoCatalog: import('../datasets.ts').VirgoData = {
       [49404,"PGC049404",208.4232,60.0498,109.2878,55.3987,null,null,null,null],
       [5067386,"M101-df2",212.1562,54.3253,100.7211,59.3482,null,6.87,10.0,null],
       [5067385,"M101-df1",210.9375,53.9444,101.4618,60.0661,null,6.37,10.0,null],
-      [5067387,"M101-df3",210.7738,53.6156,101.2568,60.3937,null,6.52,10.0,null]
+      [5067387,"M101-df3",210.7738,53.6156,101.2577,60.3933,null,6.52,10.0,null]
     ]],
     ["M106 Group",39600,139.0201,68.8895,7.26,3, [
       [39600,"NGC4258",184.7398,47.3038,138.3199,68.8423,4.0,7.31,5.0,8.47,["Hubble",0.78125,23,106,"NASA, ESA, the Hubble Heritage Team (STScI/AURA) and R. Gendler (for the Hubble Heritage Team); Acknowledgment: J. GaBany"]],

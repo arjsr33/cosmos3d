@@ -60,7 +60,10 @@ export function buildIndex () {
   const holes = routes.add(routes.root, 'Black holes', { open })
   add(holes, 'Collection')
   for (const b of locateBlackHoles(BlackHoles, Stellar)) {
-    add(routes.add(holes, b.name, { open }), 'Black hole',
+    const kind = b.kind === 'Merger' ? 'Merger event' :
+      b.kind === 'Candidate' || b.grade === 'C' ? 'Black hole candidate' :
+        b.grade === 'B' ? 'Likely black hole' : 'Black hole'
+    add(routes.add(holes, b.name, { open }), kind,
       [b.code, b.image === 'sagittarius-a' ? 'Sgr A*|Sagittarius A' : b.image === 'm87' ? 'M87*' : ''].join('|'),
       b.distance, b.name, b.neighbors || b.proxy ? 'Estimated depth' : b.kind)
   }

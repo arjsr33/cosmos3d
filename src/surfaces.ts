@@ -1,4 +1,4 @@
-import { detailMap } from './surface-textures.ts'
+import { detailMap, surfaces } from './surface-textures.ts'
 import { globeGeometry } from './globe.ts'
 import { surfaceLevel } from './detail.ts'
 import type { Surface, BodyData, Uniforms } from './bodies.ts'
@@ -482,7 +482,7 @@ const Surfaces = (() => {
     if (approaching?.mesh === mesh) return
     if (approaching) {
       approaching.uniforms.surface.value = approaching.preview
-      approaching.texture?.dispose()
+      surfaces.release(approaching.texture)
       approaching = undefined
     }
     if (!mesh || detailed?.mesh === mesh || mesh.userData.procedural) return
@@ -518,14 +518,14 @@ const Surfaces = (() => {
         detailed.uniforms.seeThrough.value = false
         detailed.mesh.getObjectByName('Upper haze')!.visible = true
         detailed.uniforms.infrared.value = null
-        detailed.irMap?.dispose()
+        surfaces.release(detailed.irMap)
       }
       if (detailed.stormMap) {
         detailed.uniforms.stormMap.value = null
         detailed.uniforms.hasStormMap.value = false
-        detailed.stormMap.dispose()
+        surfaces.release(detailed.stormMap)
       }
-      detailed.texture?.dispose()
+      surfaces.release(detailed.texture)
       detailed = null
     }
     focus.update({ loading: '' })

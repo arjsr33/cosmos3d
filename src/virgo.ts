@@ -74,7 +74,8 @@ const Virgo = (() => {
       'Near-infrared survey field centered on the catalogue coordinates. Faint galaxies may be difficult to distinguish. The field spans ' + arcmin + ' arcminutes.'])
     const type = morphology(t)
     return { member: true, region, pgc, name, alias, id, raw, type, l, b, ra, dec, position, arcmin, photos,
-      distance: distance ? distance * mpc : region.distance, error, mag, featured: !!photo, size: photo ? 95 : 0,
+      distance: distance ? distance * mpc : region.distance, individualDistance: distance ? distance * mpc : undefined,
+      error, mag, featured: !!photo, size: photo ? 95 : 0,
       search: sky.searchKey([name, alias, raw, 'PGC ' + pgc, messier ? 'Messier ' + messier : ''].join(' ')) } as unknown as AtlasNode
   }
 
