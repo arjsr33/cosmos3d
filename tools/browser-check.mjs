@@ -212,7 +212,7 @@ try {
     await page.goto(url + '#/milky-way/solar-system/' + route)
     await page.locator(control).waitFor()
     await page.waitForFunction(() => document.querySelector('#textureStatus')?.textContent === '')
-    for (const [width, height] of [[519, 360], [520, 320], [568, 320], [660, 360]]) {
+    for (const [width, height] of [[460, 320], [519, 360], [520, 320], [530, 320], [568, 320], [660, 360]]) {
       await page.setViewportSize({ width, height })
       const geometry = await page.evaluate(() => {
         const group = document.querySelector('#planetView')
@@ -273,6 +273,9 @@ try {
   }
   await page.goto(solar)
   await page.waitForFunction(() => document.title.startsWith('Solar System'))
+  // Start a new wheel gesture. Within 210 ms of Jupiter's last wheel
+  // event the input belongs to its momentum tail, even after a URL change.
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 250)))
   await out()
   await page.locator('#stellarLabels button').filter({ hasText: 'Proxima Centauri' }).waitFor()
   assert.match(await page.locator('#stellarLabels').textContent(), /Solar System/)
