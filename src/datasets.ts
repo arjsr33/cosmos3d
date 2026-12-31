@@ -16,6 +16,9 @@ export interface HoleRow {
   lb?: [number, number]
   days?: number
   grade?: string
+  gaiaDR3?: [sourceId: string, parallaxMas: number, sigmaMas: number]
+  distanceFit?: [citation: string, url: string, plusPc: number, minusPc: number]
+  excludeDonor?: boolean
   err?: number
   proxy?: boolean
   sesame?: string

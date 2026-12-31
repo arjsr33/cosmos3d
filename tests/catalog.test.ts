@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Catalog } from '../src/catalog.ts'
+import { planetData } from '../src/planets.ts'
 import { Orbits } from '../src/orbits.ts'
 import { Appearance } from '../src/appearance.ts'
 
@@ -53,10 +54,11 @@ test('each object follows a closed ellipse at both display scales', () => {
   }
 })
 
-test('Halley crosses perihelion at its SBDB epoch of passage, including retrograde motion', () => {
+test('Halley matches its Horizons osculating perihelion and the sign of orbital motion', () => {
   const comet = orbitOf('Halley')
-  const passage = 2446469.97362 - (epoch / 86400000 + 2440587.5)
-  assert.ok(Math.abs(Math.hypot(...comet.position(passage)) - 0.57486) < 0.00001)
+  // JPL solution 75 at JD 2461041.5 TDB. This ellipse cannot predict the 1986 passage.
+  const passage = 2474050.619308047 - (epoch / 86400000 + 2440587.5 + 69.184 / 86400)
+  assert.ok(Math.abs(Math.hypot(...comet.position(passage)) - 0.57216643955) < 1e-8)
   // In the X, Z, -Y frame, the Y component of r × v is negative for retrograde motion.
   for (const name of ['Halley', 'Triton', 'Phoebe', 'Moon', 'Io']) {
     const orbit = orbitOf(name)
@@ -135,6 +137,16 @@ test('telescope colors and fitted dimensions are distinguished from mapped terra
   }
 })
 
+test('Uranus and Neptune link to the colour study and identify its PDF download', () => {
+  for (const name of ['Uranus', 'Neptune']) {
+    const planet = planetData.find(body => body.name === name)!
+    const sources = Appearance.sources(Appearance.apply({ ...planet }))
+    assert.ok(sources.some(([, url]) => url === 'https://doi.org/10.1093/mnras/stad3761'))
+    assert.ok(sources.some(([label, url]) =>
+      url === 'https://ndownloader.figshare.com/files/44406125' && /Download.*PDF/.test(label)))
+  }
+})
+
 test('Titan has a separate Cassini infrared map and visible-light source', () => {
   const titan = Catalog.find(body => body.name === 'Titan')!
   assert.match(titan.surface, /visible-light haze/)
@@ -143,4 +155,46 @@ test('Titan has a separate Cassini infrared map and visible-light source', () =>
   const infrared = fs.readFileSync(path.join(dir, 'titan-938nm.webp'))
   assert.equal(infrared.toString('ascii', 8, 12), 'WEBP')
   assert.ok(!infrared.equals(fs.readFileSync(path.join(dir, 'titan.webp'))))
+})
+
+test('major-moon directions follow planet-centered Horizons vectors at the fit epoch and a year later', () => {
+  // Geometric XYZ in J2000 ecliptic km, TDB 2026-01-01 and 2027-01-01.
+  // Angular tolerances in degrees cover the residuals of a fixed ellipse.
+  const reference: [string, number, number[], number][] = [
+    ['Phobos', 0, [-2628.223, -8831.189, 636.87], 0.001],
+    ['Phobos', 365, [1260.447, 9182.557, -145.722], 4.1],
+    ['Io', 0, [371182.963, -201293.566, -1969.157], 0.001],
+    ['Io', 365, [37400.743, 420936.566, 15796.731], 1.0],
+    ['Europa', 0, [82550.145, -669527.247, -19090.32], 0.001],
+    ['Europa', 365, [-625710.791, -234396.109, -19450.421], 2.4],
+    ['Ganymede', 0, [1011876.359, -343855.046, 1524.009], 0.001],
+    ['Ganymede', 365, [1040945.71, -237929.436, 6158.944], 0.3],
+    ['Callisto', 0, [10390.977, 1879128.386, 58951.185], 0.001],
+    ['Callisto', 365, [1373711.109, 1269398.21, 58233.933], 0.2],
+    ['Titan', 0, [1111851.357, -404179.012, 97784.025], 0.001],
+    ['Titan', 365, [572658.65, -958198.885, 437090.908], 0.4],
+    ['Ariel', 0, [173540.311, -27604.393, 74605.119], 0.001],
+    ['Ariel', 365, [11282.894, 23783.486, 189202.222], 0.3],
+    ['Triton', 0, [-284586.643, -30217.321, 209607.395], 0.001],
+    ['Triton', 365, [-158057.399, 158572.927, 275130.188], 2.2],
+    ['Charon', 0, [10162.773, 608.363, -16742.494], 0.001],
+    ['Charon', 365, [-1865.103, -11742.894, -15578.7], 0.1]
+  ]
+  for (const [name, days, xyz, limit] of reference) {
+    const body = Catalog.find(row => row.name === name)!
+    assert.equal(body.plane, 'J2000 ecliptic')
+    const fit = Orbits.fromElements(body.elements, Date.UTC(2026, 0, 1) - 69184)
+    const [x, z, y] = fit.position(days)
+    const dot = x * xyz[0] - y * xyz[1] + z * xyz[2]
+    const error = Math.acos(Math.min(1, dot / (Math.hypot(x, y, z) * Math.hypot(...xyz)))) * 180 / Math.PI
+    assert.ok(error < limit, name + ' on day ' + days + ' differs by ' + error)
+  }
+})
+
+test('Eris spin matches Dysnomia and the ALMA diameter reaches the body facts', () => {
+  const eris = Catalog.find(row => row.name === 'Eris')!
+  const moon = Catalog.find(row => row.name === 'Dysnomia')!
+  assert.equal(eris.spinHours, moon.elements.period * 24)
+  assert.equal(moon.diameter, 615)
+  assert.match(moon.info.diameter, /615/)
 })

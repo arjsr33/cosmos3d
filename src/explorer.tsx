@@ -2,7 +2,7 @@ import { rateLabel, timeDescription, timeRates } from './playback.ts'
 import { ProjectLinks, PageDialog } from './pages.tsx'
 import { UniversalSearch, TextCatalogue } from './universal.tsx'
 import { motion } from './motion.ts'
-import { useEffect, useRef, useState } from 'react'
+import { startTransition, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Slot } from './ui.tsx'
 import { actions, atlas, belts, catalog, focus, loading, navigation, status, sunlight, system, toolbar, tooltip, weather } from './view.ts'
 
@@ -173,13 +173,28 @@ export function GalaxyPanel () {
         <a id="archiveLink" href={state.archive || undefined} target="_blank" rel="noopener">View NASA system data ↗</a>
       </div>
       <div className="sources" id="atlasCredits" hidden={state.deep}>
-        <a href="https://exoplanetarchive.ipac.caltech.edu/docs/API_PS_columns.html" target="_blank" rel="noopener">NASA Exoplanet Archive</a>
-        · December 2026 snapshot of hosts with distance estimates. The mapped systems are a sample of the Milky Way.
-        <a href="https://www.jpl.nasa.gov/images/pia10748-our-milky-way-gets-a-makeover-artist-concept/" target="_blank" rel="noopener">Galaxy illustration</a>
+        <a href="https://exoplanetarchive.ipac.caltech.edu/docs/API_PS_columns.html" target="_blank" rel="noopener">NASA Exoplanet Archive</a>{' '}
+        · December 2026 snapshot of hosts with distance estimates. The mapped systems are a sample of the Milky Way.{' '}
+        <a href="https://science.nasa.gov/photojournal/our-milky-way-gets-a-makeover-artist-concept/" target="_blank" rel="noopener">Galaxy illustration</a>{' '}
         by NASA/JPL-Caltech/R. Hurt (SSC/Caltech). Only catalogued hosts are selectable.
       </div>
     </div>
   )
+}
+
+// Populate long lists in small commits. Search always filters the entire
+// catalogue, and mounted controls retain focus and their individual speeds.
+function CatalogueRows ({ rows }: { rows: ReactNode[] }) {
+  const chunk = 20
+  const [limit, setLimit] = useState(chunk)
+  useEffect(() => {
+    if (limit >= rows.length) return
+    const frame = requestAnimationFrame(() => {
+      startTransition(() => setLimit(limit + chunk))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [limit, rows.length])
+  return rows.slice(0, limit)
 }
 
 export function ObjectBrowser () {
@@ -201,7 +216,7 @@ export function ObjectBrowser () {
         </optgroup>
       </select>
       <p className="control-hint">{state.hint}</p>
-      <div id="planetControls">{state.rows}</div>
+      <div id="planetControls"><CatalogueRows key={state.listKey} rows={state.rows} /></div>
       <p id="emptyResults" hidden={!state.empty}>No matches. Try a different name.</p>
     </div>
   )
@@ -244,11 +259,11 @@ export function SolarPanel () {
         <div className="section-title">System Controls</div>
         <div className="main-controls">
           <button id="pauseBtn" onClick={() => actions.pauseBtn?.()} className={state.paused ? 'control-btn pause' : 'control-btn'}>
-            <span className="btn-icon">{state.paused ? '▶️' : '⏸️'}</span>
+            <span className="btn-icon" aria-hidden="true">{state.paused ? '▶️' : '⏸️'}</span>
             <span className="btn-text">{state.paused ? 'Resume' : 'Pause'}</span>
           </button>
           <button id="resetBtn" onClick={() => actions.resetBtn?.()} className="control-btn">
-            <span className="btn-icon">🔄</span>
+            <span className="btn-icon" aria-hidden="true">🔄</span>
             <span className="btn-text">Reset</span>
           </button>
         </div>
@@ -334,22 +349,22 @@ export function SolarPanel () {
         <div id="infoPanel" className="info-content">{state.info}</div>
       </div>
       <div className="sources">
-        Planet, Pluto and lunar markers use
-        <a href="https://ssd.jpl.nasa.gov/doc/de440_de441.html" target="_blank" rel="noopener">JPL DE440</a>
-        when available. Approximate paths use JPL’s
-        <a href="https://ssd.jpl.nasa.gov/planets/approx_pos.html" target="_blank" rel="noopener">planet tables</a>,
-        <a href="https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html" target="_blank" rel="noopener">Small-Body Database</a>
+        Planet, Pluto and lunar markers use{' '}
+        <a href="https://ssd.jpl.nasa.gov/doc/de440_de441.html" target="_blank" rel="noopener">JPL DE440</a>{' '}
+        when available. Approximate paths use JPL’s{' '}
+        <a href="https://ssd.jpl.nasa.gov/planets/approx_pos.html" target="_blank" rel="noopener">planet tables</a>,{' '}
+        <a href="https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html" target="_blank" rel="noopener">Small-Body Database</a>{' '}
         and <a href="https://ssd.jpl.nasa.gov/sats/elem/" target="_blank" rel="noopener">satellite elements</a>.
         Moon counts follow the <a href="https://ssd.jpl.nasa.gov/sats/discovery.html" target="_blank" rel="noopener">JPL discovery list</a> (December 2026).
         Moon views align the local reference planes for comparison. Positions drift over time.
         Colors and brightness are approximations. See Info for each object's imagery or shape data.
-        Maps and shapes adapted from <a href="https://science.nasa.gov/resource/pluto-3d-model/" target="_blank" rel="noopener">NASA VTAD</a>,
-        <a href="https://naif.jpl.nasa.gov/pub/naif/ROSETTA/kernels/dsk/" target="_blank" rel="noopener">ESA Rosetta / NASA NAIF</a> and
-        <a href="https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc" target="_blank" rel="noopener">JPL radii</a>.
+        Maps and shapes adapted from <a href="https://science.nasa.gov/resource/pluto-3d-model/" target="_blank" rel="noopener">NASA VTAD</a>,{' '}
+        <a href="https://naif.jpl.nasa.gov/pub/naif/ROSETTA/kernels/dsk/" target="_blank" rel="noopener">ESA Rosetta / NASA NAIF</a> and{' '}
+        <a href="https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc" target="_blank" rel="noopener">JPL radii</a>.{' '}
         <a href="https://astro.troja.mff.cuni.cz/projects/damit/asteroids/browse" target="_blank" rel="noopener">DAMIT</a> shapes
-        (Astronomical Institute of Charles University, J. Ďurech and V. Sidorin) normalized for display.
+        (Astronomical Institute of Charles University, J. Ďurech and V. Sidorin) normalized for display.{' '}
         <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> maps resized, compressed and color adjusted.
-        DAMIT and Solar System Scope assets use
+        DAMIT and Solar System Scope assets use{' '}
         <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
       </div>
       </div>
@@ -369,10 +384,18 @@ export function SystemTools () {
         <button id="moonSelection" onClick={() => actions.moonSelection?.()} hidden={!state.dense}>{state.selection}</button>
         <button id="systemSurface" onClick={() => actions.systemSurface?.()}>Surface</button>
         <button id="systemInfo" onClick={() => actions.systemInfo?.()}>Info</button>
-        <button id="systemOut" onClick={() => actions.systemOut?.()} aria-label="Zoom out">−</button>
-        <button id="systemIn" onClick={() => actions.systemIn?.()} aria-label="Zoom in">+</button>
+        <button id="systemOut" onClick={() => actions.systemOut?.()} aria-label="Zoom out"><span aria-hidden="true">−</span></button>
+        <button id="systemIn" onClick={() => actions.systemIn?.()} aria-label="Zoom in"><span aria-hidden="true">+</span></button>
       </div>
     </div>
+  )
+}
+
+function PlaybackIcon ({ paused }: { paused: boolean }) {
+  return (
+    <svg className="playback-icon" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11" fill="currentColor">
+      {paused ? <path d="M3 2l7 4-7 4z" /> : <><rect x="2.2" y="2" width="2.6" height="8" rx="0.5" /><rect x="7.2" y="2" width="2.6" height="8" rx="0.5" /></>}
+    </svg>
   )
 }
 
@@ -404,13 +427,13 @@ export function InspectionTools () {
             <button id="solarFocus" onClick={() => actions.solarFocus?.()} title={state.feature ? 'Restore the full disk' : 'Center active region 3842'}>{state.feature ? 'Full Sun' : 'Find spot'}</button>
           </div>
           <div id="solarMotion" className="planet-tools" role="group" aria-label="Simulated solar activity" hidden={!sun.motion}>
-            <button id="pauseSolar" aria-label={sun.paused ? 'Play solar activity' : 'Pause solar activity'} onClick={() => actions.pauseSolar?.()}>{sun.paused ? '▶ Play' : 'Ⅱ Pause'}</button>
+            <button id="pauseSolar" aria-label={sun.paused ? 'Play solar activity' : 'Pause solar activity'} onClick={() => actions.pauseSolar?.()}><PlaybackIcon paused={sun.paused} /> {sun.paused ? 'Play' : 'Pause'}</button>
             <input id="solarSpeed" aria-valuetext={sun.rate + '×'} onInput={() => actions.solarSpeed?.()} type="range" min="0" max="4" step="1" defaultValue="2" aria-label="Solar motion speed"/>
             <output htmlFor="solarSpeed" id="solarSpeedValue">{sun.rate + '×'}</output>
             <button id="triggerSolar" onClick={() => actions.triggerSolar?.()}>Trigger flare</button>
           </div>
           <div id="solarReplay" className="planet-tools" hidden={!sun.replay}>
-            <button id="playFlare" onClick={() => actions.playFlare?.()}>{sun.play}</button>
+            <button id="playFlare" onClick={() => actions.playFlare?.()}><PlaybackIcon paused={sun.play !== 'Pause'} /> {sun.play}</button>
             <input id="solarFrame" max={sun.max} aria-valuetext={sun.utc} value={sun.frame}
               onInput={e => {
                 const frame = e.currentTarget.valueAsNumber
@@ -422,7 +445,7 @@ export function InspectionTools () {
         </div>
         <div id="jupiterTools" hidden={state.name !== 'Jupiter'}>
           <div className="planet-tools" role="group" aria-label="Simulated Jupiter weather">
-            <button id="pauseWeather" aria-label={clouds.paused ? 'Play Jupiter weather' : 'Pause Jupiter weather'} onClick={() => actions.pauseWeather?.()}>{clouds.paused ? '▶ Play' : 'Ⅱ Pause'}</button>
+            <button id="pauseWeather" aria-label={clouds.paused ? 'Play Jupiter weather' : 'Pause Jupiter weather'} onClick={() => actions.pauseWeather?.()}><PlaybackIcon paused={clouds.paused} /> {clouds.paused ? 'Play' : 'Pause'}</button>
             <label htmlFor="weatherSpeed">Clouds</label>
             <input id="weatherSpeed" aria-valuetext={timeDescription(clouds.rate)} aria-label="Jupiter weather speed"
               onInput={e => actions.weatherSpeed?.(timeRates[e.currentTarget.valueAsNumber])} type="range"
@@ -440,8 +463,8 @@ export function InspectionTools () {
           <button id="backToSystem" onClick={() => actions.backToSystem?.()} title={'Back to ' + (state.inSystem ? host.name : 'solar system') + ' (Esc)'}>{state.inSystem ? '← Moons' : '← System'}</button>
           <button id="planetDetails" onClick={() => actions.planetDetails?.()}>Info</button>
           <button id="spinPlanet" hidden={!state.canSpin} onClick={() => actions.spinPlanet?.()} aria-pressed={state.spinning}>Auto spin</button>
-          <button id="zoomOut" onClick={() => actions.zoomOut?.()} aria-label="Zoom out">−</button>
-          <button id="zoomIn" onClick={() => actions.zoomIn?.()} aria-label="Zoom in">+</button>
+          <button id="zoomOut" onClick={() => actions.zoomOut?.()} aria-label="Zoom out"><span aria-hidden="true">−</span></button>
+          <button id="zoomIn" onClick={() => actions.zoomIn?.()} aria-label="Zoom in"><span aria-hidden="true">+</span></button>
         </div>
       </div>
   )
@@ -455,8 +478,8 @@ export function AtlasTools () {
       <div className="atlas-tools" role="group" aria-label="Space navigation">
         <button id="atlasBack" onClick={() => actions.atlasBack?.()}>{state.back}</button>
         <button id="nearby" hidden={!state.showNearby} onClick={() => actions.nearby?.()}>{state.nearby}</button>
-        <button id="atlasOut" onClick={() => actions.atlasOut?.()} aria-label="Zoom out">−</button>
-        <button id="atlasIn" onClick={() => actions.atlasIn?.()} aria-label="Zoom in">+</button>
+        <button id="atlasOut" onClick={() => actions.atlasOut?.()} aria-label="Zoom out"><span aria-hidden="true">−</span></button>
+        <button id="atlasIn" onClick={() => actions.atlasIn?.()} aria-label="Zoom in"><span aria-hidden="true">+</span></button>
       </div>
     </div>
   )
@@ -467,8 +490,8 @@ export function Viewport () {
   return (
     <div id="viewport">
       <div className="atlas-tools" id="solarZoom" role="group" aria-label="Zoom through space">
-        <button id="solarOut" onClick={() => actions.solarOut?.()} aria-label="Zoom out toward the Milky Way" title="Zoom out toward the Milky Way">−</button>
-        <button id="solarIn" onClick={() => actions.solarIn?.()} aria-label="Zoom in" title="Zoom in">+</button>
+        <button id="solarOut" onClick={() => actions.solarOut?.()} aria-label="Zoom out toward the Milky Way" title="Zoom out toward the Milky Way"><span aria-hidden="true">−</span></button>
+        <button id="solarIn" onClick={() => actions.solarIn?.()} aria-label="Zoom in" title="Zoom in"><span aria-hidden="true">+</span></button>
       </div>
       <div id="deepSky" hidden={!map.deep && !map.departing}></div>
       <div id="stellarLabels" hidden={!map.visible}><Slot name="stellarLabels" /></div>
@@ -492,7 +515,7 @@ export function Directory () {
       <dialog id="spaceDirectory" onCancel={e => { e.preventDefault(); actions.closeDirectory?.() }} aria-labelledby="directoryTitle">
         <div className="location-bar">
           <nav id="directoryPath" className="location-path" aria-label="Browse space"><Slot name="directoryPath" /></nav>
-          <button id="closeDirectory" onClick={() => actions.closeDirectory?.()} aria-label="Return to explorer" title="Return to explorer">×</button>
+          <button id="closeDirectory" onClick={() => actions.closeDirectory?.()} aria-label="Return to explorer" title="Return to explorer"><span aria-hidden="true">×</span></button>
         </div>
         <h2 id="directoryTitle" tabIndex={-1}>{nav.directory}</h2>
         <p id="directoryHint">{nav.hint}</p>
@@ -506,7 +529,7 @@ export function InfoDialog () {
   return (
     <dialog onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close() }} id="planetModal" className="modal" aria-labelledby="modalTitle">
       <div className="modal-content">
-        <button className="close" onClick={e => e.currentTarget.closest('dialog')?.close()} aria-label="Close">&times;</button>
+        <button className="close" onClick={e => e.currentTarget.closest('dialog')?.close()} aria-label="Close"><span aria-hidden="true">&times;</span></button>
         <h2 id="modalTitle"><Slot name="modalTitle" /></h2>
         <div id="modalBody"><Slot name="modalBody" /></div>
       </div>

@@ -202,7 +202,7 @@ const Solar = (() => {
     clearTimeout(current!.timer)
     current!.playing = false
     current!.paused = paused
-    sunlight.update({ play: paused ? '▶ Resume' : '▶ Replay' })
+    sunlight.update({ play: paused ? 'Resume' : 'Replay' })
   }
 
   function leave () {
@@ -291,7 +291,7 @@ const Solar = (() => {
       return
     }
     view.playing = true
-    sunlight.update({ play: 'Ⅱ Pause' })
+    sunlight.update({ play: 'Pause' })
     display('flare', view.paused ? (view.frame + 1) % times.length : 0)
   }
 

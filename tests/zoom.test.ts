@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { WheelZoom } from '../src/performance.ts'
+import { holeLimit, holeRegion, holeZoom } from '../src/black-hole-zoom.ts'
 import { SolarLabels } from '../src/solar-labels.ts'
 
 const wheel = { deltaMode: 0, deltaY: -5, clientX: 16, clientY: 42, ctrlKey: false }
@@ -116,4 +117,18 @@ test('finishing a galaxy overview consumes the scroll tail even when its URL sta
   assert.equal(zoom.sample('#/milky-way:overview'), undefined)
   zoom.push(out, '#/milky-way:overview', 400)
   assert.ok(zoom.sample('#/milky-way:overview'))
+})
+
+test('a disk, image and diagram each zoom out locally before leaving on a new gesture', () => {
+  for (const [disk, image] of [[true, true], [false, true], [false, false]]) {
+    const min = holeLimit(disk, image)
+    const step = holeZoom(1, 1 / 1.45, disk, image)!
+    assert.ok(step < 1 && step > min)
+    assert.equal(holeZoom(step, .001, disk, image), min)
+    assert.equal(holeZoom(min, 1.5, disk, image), 1.5 * min)
+    assert.equal(holeZoom(min, .99, disk, image), null)
+  }
+  for (const field of [32, 2384, 38000]) {
+    assert.ok(holeRegion(field) > Math.log(field) && holeRegion(field) < Math.log(158000))
+  }
 })

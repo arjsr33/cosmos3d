@@ -131,3 +131,32 @@ test('an overview stops outward momentum but never truncates an inward pinch', (
   pinch.move(point(2, 50))
   assert.equal(pinch.sample('galaxy', true)?.factor, .5)
 })
+
+test('pinch release consumes sub-threshold movement once, only within the original gesture', () => {
+  const pinch = new Pinch()
+  const finger = (x: number) => ({ pointerId: 2, clientX: x, clientY: 0 })
+  function start () {
+    pinch.start({ ...finger(0), pointerId: 1 }, 'saturn')
+    pinch.start(finger(100), 'saturn')
+  }
+  let scale = 1
+  for (let round = 0; round < 10; round++) {
+    start()
+    for (let i = 1; i <= 84; i++) {
+      pinch.move(finger(100 * 1.65 ** (Math.sin(Math.PI * i / 84) ** 2)))
+      scale *= pinch.sample('saturn')?.factor ?? 1
+    }
+    scale *= pinch.sample('saturn', false, true)!.factor
+    assert.equal(pinch.sample('saturn', false, true), undefined)
+    pinch.clear()
+  }
+  assert.ok(Math.abs(scale - 1) < 1e-12)
+  start()
+  pinch.move(finger(100.1))
+  assert.equal(pinch.sample('saturn', false, true), undefined)
+  pinch.move(finger(120))
+  pinch.sample('saturn')
+  pinch.move(finger(119.9))
+  assert.equal(pinch.sample('jupiter', false, true), undefined)
+  assert.equal(pinch.sample('saturn', true, true), undefined)
+})

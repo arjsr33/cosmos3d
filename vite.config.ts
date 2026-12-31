@@ -1,3 +1,4 @@
+import pkg from './package.json' with { type: 'json' }
 import { partition, skyPreview } from './tools/survey-build.ts'
 import { first, span } from './src/position-cache.ts'
 import type { SloanData } from './src/datasets.ts'
@@ -11,9 +12,11 @@ import { splitEphemeris } from './tools/ephemeris-pages.ts'
 
 export default defineConfig(async (): Promise<UserConfig> => {
   const { buildIndex } = await tsImport(resolve('tools/search-build.ts'), import.meta.url)
-  const [nearby, deep] = buildIndex()
+  const [nearby, deep, solar] = buildIndex()
   await mkdir('.generated/search', { recursive: true })
-  await Promise.all([writeFile('.generated/search/nearby.json', JSON.stringify(nearby)),
+  await Promise.all([
+    writeFile('.generated/search/solar.json', JSON.stringify(solar)),
+    writeFile('.generated/search/nearby.json', JSON.stringify(nearby)),
     writeFile('.generated/search/deep.json', JSON.stringify(deep))])
   const pages = splitEphemeris(await readFile('textures/de440.bin'))
   await mkdir('.generated', { recursive: true })
@@ -60,6 +63,7 @@ export default defineConfig(async (): Promise<UserConfig> => {
         // Overlap the first orbit table and interface font with JS execution.
         // The runtime independently chooses the correct page at every epoch.
         return [
+          { tag: 'meta', attrs: { name: 'application-version', content: pkg.version } },
           ...(positions ? [preload(positions, 'fetch')] : []),
           ...(font ? [preload(font, 'font')] : []),
           ...['sun', 'earth', 'jupiter', 'saturn'].map(name => preload('textures/preview/' + name + '.webp', 'fetch'))

@@ -1,3 +1,4 @@
+import pkg from '../package.json' with { type: 'json' }
 import React, { useEffect, useRef, useState } from 'react'
 
 export const repository = 'https://github.com/arjsr33/cosmos3d'
@@ -45,7 +46,7 @@ function About () {
     <p>Sources include <a href="https://ssd.jpl.nasa.gov/">JPL</a>, the <a href="https://exoplanetarchive.ipac.caltech.edu/">NASA Exoplanet Archive</a>, <a href="https://cds.unistra.fr/">CDS</a>, <a href="https://www.sdss.org/">SDSS</a> and ESA’s Planck mission. Individual panels identify imagery, models, catalogue editions and adaptations.</p>
     <p>Original code is MIT licensed. Images, fonts and datasets have separate terms. See the <a href={repository + '/blob/main/ATTRIBUTION.md'}>credits and source licences</a>.</p>
     <p><a href="./notices.txt">Licences and notices</a></p>
-    <p><a href={repository}>Source on GitHub</a> · <a href="#/contribute">Contribute</a></p>
+    <p>Version {pkg.version} · <a href={repository}>Source on GitHub</a> · <a href="#/contribute">Contribute</a></p>
   </>
 }
 
@@ -125,7 +126,7 @@ export function PageDialog () {
   function close () { location.hash = previous.current }
   return <dialog ref={ref} className="cosmos-dialog article" aria-labelledby="page-title"
     onCancel={e => { e.preventDefault(); close() }} onClick={e => { if (e.target === ref.current) close() }}>
-    {section && <article><header><h2 tabIndex={-1} id="page-title">{sections[section]}</h2><button aria-label="Close page" onClick={close}>×</button></header>
+    {section && <article><header><h2 tabIndex={-1} id="page-title">{sections[section]}</h2><button aria-label="Close page" onClick={close}><span aria-hidden="true">×</span></button></header>
       <Article section={section} /><ProjectLinks /></article>}
   </dialog>
 }

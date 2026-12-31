@@ -46,6 +46,8 @@ export function buildIndex () {
     const { name, type, parent } = body.data
     add(r, type || 'Planet', synonyms[name], undefined, name, parent || system.system.name)
   }
+  // The installed shell can search this small subset before the first online search.
+  const solar = index.slice()
   const group = routes.add(routes.root, 'Local Group', { open })
   const members = LocalGroup.members()
   add(group, 'Galaxy group')
@@ -55,7 +57,8 @@ export function buildIndex () {
   }
   registerDistantStars(members, routes, open, StellarSurveys)
   for (const g of members) for (const star of g.stars || []) {
-    add(star.route, 'Star', star.kind, undefined, star.name, g.name)
+    add(star.route, 'Star', star.foreground ? star.kind + '|Gaia DR3 ' + star.foreground.source : star.kind,
+      undefined, star.name, star.foreground ? 'Milky Way foreground · NGC 6822 field' : g.name)
   }
   const holes = routes.add(routes.root, 'Black holes', { open })
   add(holes, 'Collection')
@@ -65,7 +68,7 @@ export function buildIndex () {
         b.grade === 'B' ? 'Likely black hole' : 'Black hole'
     add(routes.add(holes, b.name, { open }), kind,
       [b.code, b.image === 'sagittarius-a' ? 'Sgr A*|Sagittarius A' : b.image === 'm87' ? 'M87*' : ''].join('|'),
-      b.distance, b.name, b.neighbors || b.proxy ? 'Estimated depth' : b.kind)
+      b.distance, b.name, b.neighbors || b.proxy ? 'Estimated depth' : b.gaiaDR3 ? 'Gaia DR3 · published distance' : b.kind)
   }
   const hosts = Stellar.catalogue(Exoplanets)
   Stellar.register(routes, mw, hosts, open)
@@ -105,5 +108,5 @@ export function buildIndex () {
   const horizon = Horizon.build(routes, open, new Vector3())
   add(horizon.globe.route, 'Collection', 'Universe|Particle horizon')
   add(horizon.sky.route, 'Collection', 'CMB|Last scattering')
-  return [index.slice(0, split), index.slice(split)]
+  return [index.slice(0, split), index.slice(split), solar]
 }

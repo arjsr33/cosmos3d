@@ -1,12 +1,16 @@
 import type { Specification } from './bodies.ts'
 import { Appearance } from './appearance.ts'
+import { MoonFits } from './catalogues/moon-fits.ts'
 import { SatelliteOrbits } from './catalogues/satellites.ts'
 
-// Heliocentric elements from JPL SBDB. Axes in AU, angles in degrees, periods in days.
+// Heliocentric elements from JPL SBDB, except the three Horizons solutions below. Axes in AU, angles in degrees, periods in days.
 // https://ssd-api.jpl.nasa.gov/doc/sbdb.html
 const Catalog = (() => {
   // Name, type, epoch JD, a, e, inclination, node, argument, mean anomaly, period,
   // mean diameter (km), spin (hours), compact axis and radius, color, caption.
+  // JPL Horizons ELEMENTS, center 500@10, ecliptic J2000, AU-D.
+  // JD 2461041.5 TDB, represented as UTC for the simulation clock.
+  const horizonsEpoch = 2461041.5 - 69.184 / 86400
   const solar: [string, string, number, number, number, number, number, number, number, number, number, number | null, number, number, number, string][] = [
     ['Ceres', 'Dwarf planet', 2461200.5, 2.765552595, 0.0796922951, 10.5880278018, 80.2486268204, 73.2942145302, 274.4193463761, 1679.853119759, 939.4, 9.07417, 17.25, 0.42, 0xcac3b9,
       'Bright patches inside Occator crater contain salts left behind by briny water.'],
@@ -16,8 +20,8 @@ const Catalog = (() => {
       'Haumea spins once in about four hours. Its rapid spin helps explain its long shape. A narrow ring surrounds the equator of this ice-covered dwarf planet.'],
     ['Makemake', 'Dwarf planet', 2461200.5, 45.570933173, 0.1588889954, 29.0278560374, 79.2948338209, 297.0922733397, 169.9379962048, 112364.8068762869, 1430.0, 22.8266, 39, 0.49, 0xe99e85,
       'Frozen methane gives this distant world a very reflective surface.'],
-    ['Eris', 'Dwarf planet', 2461200.5, 67.9339468785, 0.4382385348, 43.9258279472, 36.0047704442, 150.794923584, 211.774434275, 204516.6629430732, 2326.0, 25.9, 41, 0.53, 0xf3e3de,
-      'Eris is slightly smaller than Pluto but more massive. Its moon is called Dysnomia.'],
+    ['Eris', 'Dwarf planet', 2461200.5, 67.9339468785, 0.4382385348, 43.9258279472, 36.0047704442, 150.794923584, 211.774434275, 204516.6629430732, 2326.0, 15.785899 * 24, 41, 0.53, 0xf3e3de,
+      'Eris is slightly smaller than Pluto but more massive. Its rotation is consistent with tidal locking to Dysnomia. We use the moon’s orbital period for the spin.'],
     ['Vesta', 'Asteroid', 2461200.5, 2.3613659651, 0.0902037438, 7.1439255451, 103.701293265, 151.4686478222, 81.1901560769, 1325.3890429111, 522.77, 5.3421276322, 16.55, 0.29, 0xd4cfc8,
       'The Dawn spacecraft mapped a huge impact basin near Vesta’s south pole.'],
     ['Pallas', 'Asteroid', 2461200.5, 2.7695590107, 0.2307000996, 34.9327932185, 172.8866193358, 310.9699161652, 254.2496521743, 1683.5048095648, 513.0, 7.8132214, 17.35, 0.27, 0xb3b2ae,
@@ -28,11 +32,11 @@ const Catalog = (() => {
       'Juno’s elongated orbit takes it across a wide range of distances from the Sun.'],
     ['Eros', 'Asteroid', 2461200.5, 1.4582437168, 0.2228779628, 10.8285441031, 304.2679713351, 178.9181319136, 62.5114550199, 643.1963890928, 16.84, 5.27, 14.8, 0.28, 0xd5c2b2,
       'NEAR Shoemaker landed on Eros in 2001. Rotate the model to see the narrow waist.'],
-    ['Bennu', 'Asteroid', 2455562.5, 1.1263910259, 0.2037450762, 6.0349437702, 2.0608661957, 66.2230608408, 101.7039520025, 436.648728112, 0.48444, 4.296061, 12.2, 0.23, 0xb5b5b5,
+    ['Bennu', 'Asteroid', horizonsEpoch, 1.12599000686509, 0.203694590837364, 6.032844145249296, 1.968709536577289, 66.41044379803537, 301.2865775321327, 436.4155645947022, 0.48444, 4.296061, 12.2, 0.23, 0xb5b5b5,
       'OSIRIS-REx returned a sample of this rubble pile to Earth in 2023.'],
-    ['Halley', 'Comet', 2439875.5, 17.9286350486, 0.9679359957, 162.1905300439, 59.0989472061, 112.2414314638, 274.3823371367, 27728.0460879042, 11.0, null, 70, 0.28, 0xabeef6,
+    ['Halley', 'Comet', horizonsEpoch, 17.85891278452395, 0.967961854875671, 162.1617653940762, 59.49066227156327, 112.3892314940491, 190.1093624929431, 27566.45698443819, 11.0, null, 70, 0.28, 0xabeef6,
       'Halley travels around the Sun in the opposite direction to the planets. Its last close approach to the Sun was in 1986.'],
-    ['67P', 'Comet', 2457305.5, 3.4622494901, 0.6409081309, 7.0402949375, 50.1355737716, 12.7982497023, 8.8599274252, 2353.0760679037, 3.4, 12.76129, 18.6, 0.25, 0xb9c9ca,
+    ['67P', 'Comet', horizonsEpoch, 3.458760542962808, 0.6496988103385752, 3.867254438118702, 36.30454525701264, 22.22566845880604, 232.9237664266431, 2349.520132886516, 3.4, 12.76129, 18.6, 0.25, 0xb9c9ca,
       'Rosetta accompanied comet 67P/Churyumov–Gerasimenko around the Sun. Its nucleus has two lobes connected by a narrow neck.']
   ]
 
@@ -103,6 +107,13 @@ const Catalog = (() => {
       'Hydra is the outermost known moon of Pluto.']
   ]
 
+  // The original table supplies the mean axis, eccentricity and frequency
+  // hint. A precessing ellipse's anomaly rate alone cannot carry the phase.
+  function fittedElements (name: string, a: number, e: number) {
+    const [tilt, node, argument, mean, period] = MoonFits[name]
+    return { epochJD: horizonsEpoch, a, e, tilt, node, argument, mean, period }
+  }
+
   const appearance = Appearance
   const axes: Record<string, number[]> = {
     Ceres: [0.92, 1], Nix: [0.58, 0.68], Styx: [0.5, 0.59],
@@ -132,11 +143,12 @@ const Catalog = (() => {
     Atlas: 'A broad equatorial ridge of ring material surrounds a more rounded central body.',
     Daphnis: 'This tiny moon stirs waves in the edges of the Keeler Gap in Saturn’s rings.',
     Methone: 'Cassini images reveal an unusually smooth, egg-shaped moon with few visible impact scars.',
-    'S/2009 S1': 'This tiny moonlet lies in Saturn’s B ring. The circular path is estimated from the ring distance and its phase is illustrative.',
+    'S/2009 S1': 'Cassini saw a shadow in Saturn’s B ring. It may trace material disturbed by an embedded moonlet. The circular radius is approximate and the orbital phase is illustrative.',
+    'S/2009 S2': 'Cassini captured this feature in four images spanning about eight minutes. Its nature is uncertain. The JPL orbit is a prediction from a very short observation window.',
     'MK 2': 'Also called S/2015 (136472) 1. This preliminary orbit uses an illustrative orientation and starting position.',
     Namaka: 'Namaka follows the inner and more eccentric of Haumea’s two moon orbits.',
     Hiʻiaka: 'Hiʻiaka orbits farther from Haumea than Namaka does.',
-    Dysnomia: 'Dysnomia follows a nearly circular orbit around Eris.'
+    Dysnomia: 'Dysnomia follows a nearly circular orbit around Eris. ALMA thermal modeling gives a diameter of about 615 km (+60/−50 km).'
   }
 
   return [
@@ -146,9 +158,11 @@ const Catalog = (() => {
       elements: { epochJD, a, e, tilt, node, argument, mean, period }
     })),
     ...moons.map(([name, parent, plane, a, e, tilt, node, argument, mean, period, radius, color, facts]) => body({
-      name, parent, plane, type: 'Moon', diameter: radius * 2, color, facts, spinHours: rotationHours[name],
+      name, parent, plane: MoonFits[name] ? 'J2000 ecliptic' : plane, type: 'Moon', diameter: radius * 2, color, facts, spinHours: rotationHours[name],
       displayRadius: 0.26 + 0.62 * Math.sqrt(radius / 2632),
-      elements: { epochJD: name === 'Nereid' ? 2458849.5 : 2451545, a, e, tilt, node, argument, mean, period }
+      elements: MoonFits[name]
+        ? fittedElements(name, a, e)
+        : { epochJD: 2451545, a, e, tilt, node, argument, mean, period }
     })),
     ...Object.entries(extra).flatMap(([parent, rows]) => rows.map(
       ([name, plane, epochJD, a, e, tilt, node, argument, mean, period, radius]) => body({
@@ -156,7 +170,8 @@ const Catalog = (() => {
         diameter: radius ? 2 * radius : null,
         displayRadius: notes[name] && parent !== 'Saturn' ? 0.52 : 0.19,
         facts: notes[name] || `${name} follows a ${tilt > 90 ? 'retrograde' : 'prograde'} orbit relative to the ${plane} plane. The model shows its approximate orbit with an illustrative surface.${radius ? '' : ' Its displayed size is symbolic.'}`,
-        elements: { epochJD, a, e, tilt, node, argument, mean, period }
+        elements: { epochJD: parent === 'Saturn' && epochJD === 2461041.5 ? horizonsEpoch : epochJD,
+          a, e, tilt, node, argument, mean, period }
       })
     ))
   ]

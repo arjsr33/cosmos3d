@@ -40,7 +40,7 @@ Use [GitHub issues](https://github.com/arjsr33/cosmos3d/issues) for public bug r
 
 ## Run locally
 
-Use the Node version in [.nvmrc](.nvmrc) and npm. A fresh checkout includes the input catalogues and assets.
+Use the Node version in [.nvmrc](.nvmrc) and npm. A fresh checkout includes the input catalogues and assets. If npm reports EBADENGINE, run `nvm install` and `nvm use` here, then repeat `npm ci` with optional dependencies enabled for the native build tools.
 
 ```sh
 npm ci
@@ -58,7 +58,7 @@ npm run check:browser
 npm run preview
 ```
 
-The browser check also accepts a Chrome executable in `CHROME`. TypeScript, React and Three.js power the interface and renderer. Workers handle catalogue search and simulation work. Vite prepares ephemeris pages, spatial tiles and search data. A service worker caches the application and previously requested assets. Offline coverage depends on what you have visited and browser storage.
+The browser check also accepts a Chrome executable in `CHROME`. TypeScript, React and Three.js power the interface and renderer. Workers handle catalogue search and simulation work. Vite prepares ephemeris pages, spatial tiles and search data. A service worker caches the application and previously requested assets. After the service worker finishes installing, Solar System search and text links work offline. Open Search the universe online once and wait for the destination count to load to cache the wider catalogues. Offline access to images and 3D data depends on previous visits and browser storage.
 
 Use `npm run preview` to explore the static build in `dist/`. To test the optional Node server and its precomputed survey response, run `npm start` after building.
 

@@ -100,10 +100,10 @@ export function UniversalSearch ({ onSelect }: { onSelect?: (entry: Entry) => vo
     </button>
     <dialog ref={dialog} className="cosmos-dialog" aria-labelledby="finder-title" onClose={() => show(false)} onClick={e => { if (e.target === dialog.current) dialog.current.close() }}>
       <div className="finder">
-        <header><h2 id="finder-title">Search the universe</h2><button aria-label="Close search" onClick={() => dialog.current?.close()}>×</button></header>
+        <header><h2 id="finder-title">Search the universe</h2><button aria-label="Close search" onClick={() => dialog.current?.close()}><span aria-hidden="true">×</span></button></header>
         <div className="query-line">
           <input type="search" id="universal-query" ref={input} role="combobox" aria-label="Object name or catalogue identifier"
-            aria-autocomplete="list" aria-expanded={hits.length > 0} aria-controls="sky-results"
+            aria-autocomplete="list" aria-expanded={hits.length > 0} aria-controls={hits.length > 0 ? 'sky-results' : undefined}
             aria-activedescendant={selected ? 'sky-option-' + active : undefined}
             placeholder="Name or catalogue ID" autoComplete="off" maxLength={100}
             value={text} onChange={e => query(e.target.value)}
@@ -129,11 +129,12 @@ export function UniversalSearch ({ onSelect }: { onSelect?: (entry: Entry) => vo
         {browsing && <div className="examples">{featured.map(name => <button key={name} onClick={() => query(name)}>{name}</button>)}</div>}
         <div className="match-count" role="status">
           {response?.pending || !response ? 'Loading catalogues…' : response.id !== serial.current ? 'Searching…' : browsing ? readable(response.total) + ' destinations' :
-            response.matches === 1 ? '1 match' : response.matches ? readable(response.matches) + ' matches' : 'No matches. Try another name or ID.'}
+            response.matches === 1 ? '1 match' : response.matches ? readable(response.matches) + ' matches' :
+              response.failed ? 'No matches in the available catalogues.' : 'No matches. Try another name or ID.'}
           {browsing && recent.length > 0 && <button onClick={() => history([])}>Clear recent</button>}
         </div>
-        {response?.failed && <p role="alert">Some catalogues are offline. <button onClick={() => {worker.current?.terminate(); worker.current = null; update(undefined); retry(attempt + 1)}}>Retry</button></p>}
-        <div id="sky-results" role="listbox" aria-label={browsing ? 'Recent destinations' : 'Search results'}>
+        {response?.failed && <p role="alert">{response.total ? 'Search is limited to available catalogues. Reconnect for full results.' : 'Search is unavailable.'} <button onClick={() => {worker.current?.terminate(); worker.current = null; update(undefined); retry(attempt + 1)}}>Retry</button></p>}
+        <div id="sky-results" role={hits.length > 0 ? 'listbox' : undefined} hidden={hits.length === 0} aria-label={hits.length > 0 ? (browsing ? 'Recent destinations' : 'Search results') : undefined}>
           {hits.map((r, i) => <a id={'sky-option-' + i} key={r[2]} role="option" aria-selected={active === i} href={r[2]}
             onClick={e => { if (onSelect) e.preventDefault(); go(r) }} tabIndex={-1}>
             <span><strong>{r[0]}</strong><small>{[r[1], r[4]].filter(Boolean).join(' · ')}</small></span>

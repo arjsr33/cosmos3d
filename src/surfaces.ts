@@ -149,14 +149,31 @@ const Surfaces = (() => {
   }
 
   const vertexShader = `
+    #ifdef MOON_BATCH
+      attribute mat4 moonTransform;
+      attribute vec4 moonTone;
+      attribute float moonRoughness;
+      flat varying vec4 tone;
+      flat varying float roughness;
+    #endif
     varying vec2 coords;
     varying vec3 local;
     varying vec3 normalV, eyeV, sunV;
     void main() {
       coords = uv;
       local = position;
-      vec4 vertex = modelViewMatrix * vec4(position, 1.0);
-      normalV = normalMatrix * normal;
+      #ifdef MOON_BATCH
+        tone = moonTone;
+        roughness = moonRoughness;
+        vec4 vertex = modelViewMatrix * (moonTransform * vec4(position, 1.0));
+        // Inverse transpose of rotation times nonuniform axis scales.
+        mat3 axes = mat3(moonTransform);
+        vec3 scale2 = vec3(dot(axes[0], axes[0]), dot(axes[1], axes[1]), dot(axes[2], axes[2]));
+        normalV = normalMatrix * (axes * (normal / scale2));
+      #else
+        vec4 vertex = modelViewMatrix * vec4(position, 1.0);
+        normalV = normalMatrix * normal;
+      #endif
       eyeV = -vertex.xyz;
       sunV = mat3(viewMatrix) * -modelMatrix[3].xyz;
       gl_Position = projectionMatrix * vertex;
@@ -171,13 +188,21 @@ const Surfaces = (() => {
     uniform sampler2D surface;
     uniform bool localSystem;
     varying vec3 local;
-    uniform vec3 tint, levels;
+    uniform vec3 levels;
+    #ifdef MOON_BATCH
+      flat varying vec4 tone;
+      flat varying float roughness;
+    #else
+      uniform vec3 tint;
+    #endif
     #ifdef TITAN
       uniform bool seeThrough;
       uniform sampler2D infrared;
     #endif
     #ifdef ROCK
-      uniform float seed, roughness;
+      #ifndef MOON_BATCH
+        uniform float seed, roughness;
+      #endif
       float hash(vec3 p) {
         p = fract(p * 0.1031);
         p += dot(p, p.yzx + 33.33);
@@ -229,6 +254,10 @@ const Surfaces = (() => {
       vec3 albedo;
       #ifdef ROCK
         vec3 p = normalize(local);
+        #ifdef MOON_BATCH
+          vec3 tint = tone.rgb;
+          float seed = tone.a;
+        #endif
         vec3 offset = vec3(seed, seed * 0.53, seed * 1.79);
         float detail = stone(p * 4. + offset);
         float relief = 0.30 * crater(p * 1.8 + offset)

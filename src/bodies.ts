@@ -52,8 +52,10 @@ export interface SolarBody {
   orbit: ReturnType<typeof Orbits.fromElements>
   plottedOrbit?: SolarBody['orbit']
   plottedAxis?: number
+  plottedTrack?: boolean
+  systemRotation?: THREE.Quaternion
   path: THREE.LineLoop<THREE.BufferGeometry, THREE.LineBasicMaterial>
-  trail: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>
+  trail?: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>
   tail?: ReturnType<typeof createCometTail>
   host?: SolarBody
   moons: SolarBody[]
@@ -62,6 +64,7 @@ export interface SolarBody {
   showAll: boolean
   minor: boolean
   axis: number
+  viewRotation?: THREE.Quaternion
   axisRotation: THREE.Quaternion
   days: number
   speedMultiplier: number

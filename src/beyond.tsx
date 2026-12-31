@@ -13,12 +13,13 @@ import * as THREE from 'three'
 import { LocalGroup } from './local-group.ts'
 import { Stellar } from './stellar.ts'
 import { Surfaces } from './surfaces.ts'
-import { registerDistantStars, createDistantView, starClass, surveySource } from './distant-stars.ts'
+import { registerDistantStars, createDistantView, starClass, surveySource, gaiaSource } from './distant-stars.ts'
 import { Virgo, createSuperclusterMap } from './virgo.ts'
 import { CosmicWeb, createFlowMap } from './cosmic.ts'
 import { Sloan, createSurveyMap } from './survey.ts'
 import { Horizon, createHorizon } from './horizon.ts'
-import { Placement } from './placement.ts'
+import { Placement, eventSources, hostSources } from './placement.ts'
+import { holeLimit, holeZoom } from './black-hole-zoom.ts'
 import { createBlackHoleView } from './lensing.ts'
 
 type Group = ReactNode[]
@@ -73,7 +74,9 @@ interface Flyby { star: AtlasNode, image: HTMLElement, reverse: boolean, start: 
 // Angular neighbors are a visualization prior for missing depth, not evidence
 // of physical association. Never chain an interpolated distance into another.
 function locateBlackHoles (records: HoleRow[], sky: SkyModel) {
-  const donors = records.filter((r): r is HoleRow & { pc: number, lb: [number, number] } => !!( r.host === 'mw' && r.grade && r.grade !== 'C' && r.pc && r.lb))
+  const donors = records.filter((r): r is HoleRow & { pc: number, lb: [number, number] } =>
+    r.host === 'mw' && (r.grade === 'A' || r.grade === 'B') &&
+    !r.excludeDonor && !r.proxy && !!r.pc && !!r.lb)
   const directions = new Map(donors.map(d => [d, sky.position(...d.lb, 1)]))
   return records.map(record => {
     const obj = { ...record, blackHole: true } as AtlasNode
@@ -83,8 +86,9 @@ function locateBlackHoles (records: HoleRow[], sky: SkyModel) {
         const chord = Math.hypot(...directions.get(d)!.map((x, i) => x - v[i]))
         const angle = 2 * Math.asin(Math.min(1, chord / 2)) * 180 / Math.PI
         return { d, angle, weight: 1 / Math.hypot(angle, .5) }
-      }).sort((a, b) => a.angle - b.angle).slice(0, 5)
-      if (neighbors.length) {
+      }).filter(n => n.angle < 10).sort((a, b) => a.angle - b.angle).slice(0, 5)
+      // Require a local sample, never one distant binary as the entire prior.
+      if (neighbors.length >= 3) {
         const total = neighbors.reduce((s, n) => s + n.weight, 0)
         obj.pc = Math.round(neighbors.reduce((s, n) => s + n.d.pc * n.weight, 0) / total)
         obj.neighbors = neighbors.map(({ d }) => d.name)
@@ -296,6 +300,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
         }
       }
       if (area.survey) survey.load()
+      if (area === universe) horizon.prepareQuasars()
       if (before === 'super' && area === web.home) area.last = flow.virgo
       if (old?.basin === area || (area === web && old?.index && old.web)) area.last = old
       neighborhood = old?.basin === area ? old : null
@@ -331,7 +336,11 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     atlasView.update({ deep: true, departing: false, visible: true, exo: false, showScale: !hideScale, showNearby: true,
       back: '← ' + backName, nearby: mode === 'group' ? 'Clouds' : mode === 'holes' ? 'Reset map' : 'Fit view' })
     if (mode === 'horizon') {
-      if (old === universe) lastSurveyView = { ...universe.view, tilt: camera.tilt, yaw: camera.yaw }
+      if (old === universe && selected === globe) {
+        lastSurveyView = { ...universe.view, tilt: camera.tilt, yaw: camera.yaw }
+        // Each departure from the survey starts with both cones visible.
+        horizon.options.cutaway = horizon.options.points = true
+      }
       if (old === globe) lastGlobeView = { ...globe.view, tilt: camera.tilt, yaw: camera.yaw }
       horizon.load(selected === globe)
       horizonPanel()
@@ -392,6 +401,8 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       const span = (selected.region?.distance || selected.distance) * selected.arcmin * Math.PI / 10800 * 1.35
       move({ ...camera, center: selected.point, span, fade: 0, outer: 0, web: 0, survey: 0 }, animate && !returning ? 1900 : 0)
     } else if (mode === 'holes') {
+      // An object outside a mapped host should remain in frame on exit.
+      if (approach && before === 'record' && old.point) query = old.name
       holePanel()
       resetMap(animate)
     } else {
@@ -471,9 +482,10 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       note('The full sky uses an equal-area Mollweide projection. The Cold Spot is an unusually cool region near ℓ 209°, b −57°. The reading samples the center. The regional average differs.')
       note('The map shows an estimate of the microwave background after foreground removal. Residual emission, especially near the Galactic plane, can affect readings. Readings interpolate samples stored in 3 µK steps and clipped near ±380 µK.')
       link(panel, 'The CMB Cold Spot ↗', 'https://academic.oup.com/mnras/article/390/3/913/1063443', 'deep-source')
+      link(panel, 'Cruz et al. · CMB Cold Spot (arXiv) ↗', 'https://arxiv.org/abs/0804.2904', 'deep-source')
     } else {
       note('This cutaway centers on our location. It shows our observable region, which may be only part of the universe. Distances are present-day comoving estimates. One Gly is a billion light-years.')
-      note('The dots trace a sample of 125,000 quasars from Sloan DR16. Gaps reflect survey coverage. The inner Sloan map uses a different distance calibration.')
+      note('The two cones show 125,000 sampled Sloan DR16 quasars. Their shape reflects the survey’s sky coverage. The central marker opens the nearby cosmic web. The inner Sloan map uses a different distance calibration.')
       link(panel, 'Sloan Digital Sky Survey · DR16Q ↗', 'https://www.sdss4.org/dr17/algorithms/qso_catalog', 'deep-source')
     }
     note('The microwave background is light that last scattered about 380,000 years after the Big Bang. False colors reveal tiny variations. One microkelvin is a millionth of a kelvin.')
@@ -572,7 +584,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     note('Positions use comoving distances with H₀ = 75 km/s/Mpc. The catalogues use slightly different cosmologies. Mly and Gly mean million and billion light-years.')
     link(panel, 'Tempel et al. · Filament spines ↗', 'https://arxiv.org/abs/1308.2533', 'deep-source')
     link(panel, 'Douglass et al. · VoidFinder ↗', 'https://arxiv.org/abs/2202.01226', 'deep-source')
-    link(panel, 'VAST · DR7 void catalogue ↗', 'https://zenodo.org/records/11043278', 'deep-source')
+    link(panel, 'VAST · DR7 void catalogue ↗', 'https://doi.org/10.5281/zenodo.11043278', 'deep-source')
     link(panel, 'Liivamägi et al. · Superclusters ↗', 'https://arxiv.org/abs/1012.1989', 'deep-source')
     link(panel, 'Einasto et al. · Named regions ↗', 'https://arxiv.org/abs/1105.2124', 'deep-source')
     link(panel, 'Tempel et al. · Galaxy groups ↗', 'https://arxiv.org/abs/1112.4648', 'deep-source')
@@ -705,7 +717,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
         <input id="surveySearch" type="search" value={state.text} placeholder="Find a star or binary"
           aria-label="Find a star or binary" onChange={e => { state.text = e.currentTarget.value; update() }} />
         <p className="deep-note">{matchesStars.length !== g.stars.length && matchesStars.length + ' of '}
-          {g.stars.length} selected stars and systems</p>
+          {g.stars.length} selected stars and systems in this field</p>
         <div className="survey-list">{content(list)}</div>
         <button type="button" className="deep-action" hidden={matchesStars.length <= limit}
           onClick={() => { limit += 24; refresh() }}>Show more</button>
@@ -761,7 +773,8 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
   }
   function stellarPanel () {
     const s = selected
-    heading(starClass(s), s.name, s.galaxy.name + ' · Host distance ' + ly(s.galaxy.distance))
+    heading(starClass(s), s.name, s.foreground ? 'Foreground object in the NGC 6822 field'
+      : s.galaxy.name + ' · Galaxy distance ' + ly(s.galaxy.distance))
     speed = 1
     tracking.update({ index: -1 })
     function StellarControls () {
@@ -791,7 +804,15 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     fact(facts, 'Right ascension', s.ra.toFixed(5) + '°')
     fact(facts, 'Declination', s.dec.toFixed(5) + '°')
     if (s.survey === 'v1') note('Hubble used this Cepheid to establish that Andromeda lies beyond the Milky Way.')
-    if (s.survey === 'mennickent') note('Observed toward NGC 6822. Foreground stars can also appear in this survey field.')
+    if (s.foreground) {
+      const f = s.foreground
+      fact(facts, 'Proper motion · α*, δ', f.pmRA + ', ' + f.pmDec + ' mas/yr')
+      note('Gaia’s measured proper motion places this source in the foreground. Its survey name identifies the field. We do not assign the distance of Barnard’s Galaxy.')
+      const [label, href] = gaiaSource(f.source)
+      link(panel, label + ' ↗', href, 'deep-source')
+    } else if (s.survey === 'mennickent' || s.survey === 'antonello') {
+      note('Galaxy membership is uncertain. The survey measures a direction on the sky.')
+    }
     if (s.survey === 'cb1') note('The orbit uses the published candidate model. Whether the two stars are in contact remains uncertain.')
     note('Drag to rotate. Scroll or pinch to zoom. ' + (s.kind === 'B' ? 'Zoom toward either star to follow it. ' : '') +
       'This simulation uses survey coordinates (J2000)' + (s.days ? ' and the reported period' : '') +
@@ -914,7 +935,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
   function sourceLine (b: AtlasNode) {
     if (b.kind === 'Merger') return b.source + ' · Merger'
     const loc = b.neighbors ? 'Estimated' : b.proxy ? 'Host' : ''
-    return status(b) + (b.distance ? ' · ' + (loc ? loc + ' ' : '') + ly(b.distance) : '')
+    return status(b) + (b.distance ? ' · ' + (loc ? loc + ' ' : '') + ly(b.distance) : ' · Direction only')
   }
   function matches (b: AtlasNode) {
     if (!estimates && (b.neighbors || b.proxy)) return false
@@ -922,7 +943,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     return filter === 'All' || category(b) === filter
   }
   function holePanel () {
-    heading('Observational catalogues', 'Black holes', 'Systems, candidates and merger events')
+    heading('Observational catalogues', 'Black holes & compact mergers', 'Systems, candidates and gravitational-wave events')
     function BlackHoles () {
       const [, refresh] = useReducer(n => n + 1, 0)
       const rows = records.filter(matches)
@@ -952,7 +973,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       </>
     }
     panel.push(<BlackHoles />)
-    note('Amber markers use an assumed host distance or an estimate from five nearby sightlines. Violet marks catalogue distances. A shared sky direction does not establish physical proximity.')
+    note('Amber markers use an assumed host distance or an estimate from three to five sightlines within 10°. Violet marks catalogue distances. A shared sky direction does not establish physical proximity.')
     note('December 2026 selection. Active nuclei and binaries can have multiple measurements. Merger events are listed separately and may involve neutron stars.')
   }
 
@@ -979,14 +1000,25 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     if (b.days) fact(facts, 'Orbital period', fmt(b.days) + ' days')
     if (b.lb) fact(facts, 'Galactic l, b', b.lb.map(n => n.toFixed(3) + '°').join(', '))
     if (b.mass && !event) fact(facts, 'Schwarzschild radius', fmt(2.95325 * b.mass) + ' km')
+    if (b.gaiaDR3) {
+      const [label, href] = gaiaSource(b.gaiaDR3[0])
+      fact(facts, 'Gaia DR3 parallax', b.gaiaDR3[1] + ' ± ' + b.gaiaDR3[2] + ' mas')
+      link(panel, label + ' ↗', href, 'deep-source')
+    }
+    if (b.distanceFit) {
+      const [label, href, plus, minus] = b.distanceFit
+      fact(facts, 'Adopted distance', fmt(b.pc) + ' pc (+' + fmt(plus) + '/−' + fmt(minus) + ')')
+      link(panel, label + ' ↗', href, 'deep-source')
+    }
+    if (!event && !b.distance) note('Sky direction only. There are too few suitable nearby distances to place this object in 3D.')
     if (b.neighbors) {
-      note('Estimated position along the measured sightline. Depth uses five nearby X-ray binaries weighted by inverse angular separation. Their distance range is ' +
+      note('Estimated depth from ' + b.neighbors.length + ' X-ray binaries within 10°. Their distance range is ' +
         b.spread.map(n => ly(n * 3.26156)).join(' to ') + '. This is a visualization estimate, not a measured distance.')
       note(b.neighbors.join(' · '))
     } else if (b.proxy) note('The sky direction is measured. Depth is approximated by the distance to the host galaxy.')
     if (event) {
       note('Gravitational-wave detection. A merger can include neutron stars. Masses are source-frame estimates when available. This record has no single sky position in the event summary.')
-      link(panel, 'GWOSC event data ↗', 'https://gwosc.org/eventapi/html/' + b.source + '/' + b.name + '/v' + b.version + '/')
+      for (const [label, url] of eventSources(b)) link(panel, label + ' ↗', url, 'deep-source')
     } else {
       if (b.image) {
         note(b === sagittarius ? 'At the Milky Way’s center, Sagittarius A* weighs about four million Suns. The dark shadow is framed by radio emission from hot gas bent by gravity.' :
@@ -996,11 +1028,12 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
         link(panel, 'CC BY 4.0 · Resized', 'https://creativecommons.org/licenses/by/4.0/', 'deep-source')
       } else {
         if (b.source === 'Gaia DR4') note('Gaia astrometry · ' + (b.kind === 'Candidate' ? 'Candidate' : 'High-confidence binary') + '. Distance from inverse bias-corrected parallax. Source ' + b.code + '.')
-        if (b.code && b.source !== 'Gaia DR4') note('Also catalogued as ' + b.code)
+        if (b.name === 'CI Cam') note('CI Camelopardalis · XTE J0421+560')
+        else if (b.code && b.code !== b.name && b.source !== 'Gaia DR4') note('Also catalogued as ' + b.code)
         if (b.kind === 'Candidate') note('The compact object’s identity remains uncertain.')
         link(panel, b.source + ' ↗', sources[b.source])
       }
-      if (b.sesame) link(panel, 'CDS host coordinates ↗', 'https://cds.unistra.fr/cgi-bin/nph-sesame/-oxp/SNV?' + encodeURIComponent(b.sesame), 'deep-source')
+      if (b.sesame) for (const [title, href] of hostSources(b.sesame)) link(panel, title + ' ↗', href, 'deep-source')
       if (b.grade || b.neighbors) link(panel, 'Olivera-Nieto et al. · X-ray binaries ↗', sources.XRB, 'deep-source')
       if (b.name === 'Cygnus X-1') link(panel, 'Miller-Jones et al. ↗', 'https://arxiv.org/abs/2102.09091', 'deep-source')
       if (b.name === 'OGLE-2011-BLG-0462') link(panel, 'Sahu et al. ↗', 'https://arxiv.org/abs/2503.07820', 'deep-source')
@@ -1048,7 +1081,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
           </button>}
         </div>
         {modeled && <div className="deep-note">
-          Drag to change the viewing angle. Scroll or pinch to zoom. This simulation traces light around a non-rotating black hole. The thin disk, colors and motion are illustrative.
+          Drag to change the viewing angle. Scroll or pinch to zoom. At the widest view, zoom out again to explore the surroundings. This simulation traces light around a non-rotating black hole. The thin disk, colors and motion are illustrative.
           <a href="https://science.nasa.gov/svs/black-hole-with-accretion-disk-visualization/" className="deep-source" target="_blank" rel="noopener">NASA · Light bending and beaming ↗</a>
         </div>}
       </>
@@ -1100,14 +1133,14 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
   function resetPhoto () {
     fit()
     transition = null
-    camera = { ...camera, center: selected.point, fade: 0 }
+    camera = { ...camera, center: selected.point || camera.center, fade: 0 }
   }
   function focusOn (x: number, y: number, factor: number) {
     targetView(factor, (.5 - x) * factor, (.5 - y) * factor)
   }
 
   function targetView (z: number, x: number, y: number) {
-    const limit = mode === 'record' && modeled ? Math.max(0, (z - 1) * .5) : .47 * z
+    const limit = mode === 'record' && (modeled || z <= 1) ? Math.max(0, (z - 1) * .5) : .47 * z
     zoomTarget = { z, x: THREE.MathUtils.clamp(x, -limit, limit), y: THREE.MathUtils.clamp(y, -limit, limit) }
     dirty = true
   }
@@ -1307,7 +1340,12 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     }
     if ((mode === 'leaving' || departingHole) && !transition) { leave(); return }
     if (mode === 'holes') for (const dot of graphics.values()) dot.hidden = true
-    if (!disk || camera.fade > 0) map.draw(renderer, camera.span, null, null, 1, zero, { ...camera, project })
+    if (departingHole && disk && origin === mw) {
+      // Crossfade into the same centred host field used after the handoff.
+      // Group overlays hide the catalogue stars and would reveal a blank frame.
+      map.invalidate()
+      map.draw(renderer, camera.span, selected, null, 1, selected.point)
+    } else if (!disk || camera.fade > 0) map.draw(renderer, camera.span, null, null, 1, zero, { ...camera, project })
     if (disk) lens.draw(renderer, zoom, 1 - camera.fade, moving, true, panX, panY)
   }
 
@@ -1400,8 +1438,10 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     if (mode === 'record' || mode === 'photo') {
       const previous = zoomTarget || { z: zoom, x: panX, y: panY }
       const disk = mode === 'record' && modeled
-      const next = Math.min(mode === 'record' ? (disk ? 4.8 : 2.3) : 18, previous.z * factor)
-      if (next < .82) return back('outward')
+      const next = mode === 'record'
+        ? holeZoom(previous.z, factor, disk, !!selected.image)
+        : Math.min(18, previous.z * factor)
+      if (next === null || (mode === 'photo' && next < .82)) return back('outward')
       if (factor > 1 && mode === 'photo') {
         const star = pick(x, y)
         if (star && (event || next > 5)) return go(star.route)
@@ -1535,7 +1575,8 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     if (mode === 'record' && animate && !reduced.matches) {
       departingHole = true
       atlasView.update({ departing: true })
-      move(hole ? { ...local, center: hole.point, span } : local, 1380)
+      if (hole) camera = { ...camera, center: hole.point, span: span * .6 }
+      move(hole ? { ...local, center: hole.point, span } : local, hole ? 480 : 1380)
     } else if (mode === 'group' && animate && !reduced.matches) {
       mode = 'leaving'
       atlasView.update({ departing: true })
@@ -1546,6 +1587,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
     get active () { return !!mode },
     get moving () { return !!transition || !!zoomTarget || !!flight },
     get overview () {
+      if (mode === 'record') return (zoomTarget?.z ?? zoom) <= holeLimit(modeled, !!selected.image)
       const span = (transition?.to || camera).span
       if (mode === 'group') return span >= overview.span
       if (mode === 'super') return span >= cosmos.overview.span

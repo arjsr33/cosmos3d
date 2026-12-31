@@ -1,6 +1,7 @@
 """Convert the public Planck HiPS tiles and DR16Q catalogue to the two sky buffers."""
 from pathlib import Path
-import sys
+import gzip
+import argparse
 
 import numpy as np
 from astropy import units as u
@@ -35,26 +36,55 @@ def temperature_grid(folder):
     return np.clip(np.rint(grid / 3) + 128, 0, 255).astype('u1')
 
 
-def quasars(tsv):
-    # Lyke et al. 2020, SDSS DR16Q. Preserve the VizieR row order.
-    # https://vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=VII/289/dr16q&-out.max=unlimited&-out=RAJ2000,DEJ2000,z
-    with tsv.open() as source:
-        for line in source:
-            if line.startswith('----------'):
-                break
-        rows = np.loadtxt(source, delimiter='\t', converters={2: lambda v: float(v.strip() or '-1')})
-    if len(rows) != 750414:
-        raise ValueError('Expected the complete DR16Q catalogue')
-    good = rows[(rows[:, 2] > 0) & (rows[:, 2] <= 7.1)]
-    ra, dec, z = good[np.random.default_rng(2018).choice(len(good), 125000, replace=False)].T
+def select_quasars(rows, count=125000):
+    # SDSS DR16Q v4. Reject questionable identifications and contrary visual
+    # classes. 0 is uninspected, 3 a quasar and 30 a quasar with BALs.
+    valid = ((rows['IS_QSO_FINAL'] == 1) & np.isin(rows['CLASS_PERSON'], [0, 3, 30])
+             & (rows['Z'] > 0) & (rows['Z'] <= 7.1))
+    order = np.flatnonzero(valid)
+    names = rows['SDSS_NAME'][order]
+    if len(order) < count or len(np.unique(names)) != len(order) or np.any(names == ''):
+        raise ValueError('Need enough distinct SDSS designations')
+    ordered = order[np.argsort(names)]
+    rng = np.random.Generator(np.random.PCG64(2018))
+    return ordered[rng.choice(len(ordered), count, replace=False)]
+
+
+def quasars(catalog):
+    # Lyke et al. (2020). Use the original double precision values instead
+    # of rounded table exports. Copy only these six fields from the mmap.
+    with fits.open(catalog, memmap=True) as hdus:
+        data = hdus[1].data
+        if len(data) != 750414:
+            raise ValueError('Expected the complete DR16Q v4 catalogue')
+        rows = {key: data[key].copy() for key in
+                ('SDSS_NAME', 'RA', 'DEC', 'Z', 'IS_QSO_FINAL', 'CLASS_PERSON')}
+    ids = select_quasars(rows)
+    names = rows['SDSS_NAME'][ids]
+    ra, dec, z = (rows[col][ids] for col in ('RA', 'DEC', 'Z'))
+    if not ((ra >= 0) & (ra < 360) & (np.abs(dec) <= 90)).all():
+        raise ValueError('Invalid DR16Q directions')
     axes = SkyCoord(ra=ra * u.deg, dec=dec * u.deg).galactic.cartesian
     grid = np.linspace(0, 7.1, 71001)
     distances = cumulative_trapezoid(Planck18.hubble_distance.to_value(u.Glyr) /
                                      Planck18.efunc(grid), grid, initial=0)
     directions = np.stack([-axes.y.value, axes.z.value, -axes.x.value], axis=1)
-    return np.rint(directions * np.interp(z, grid, distances)[:, None] * 1000).astype('<i2')
+    xyz = np.rint(directions * np.interp(z, grid, distances)[:, None] * 1000)
+    if not ((np.linalg.norm(xyz, axis=1) > 0) & (np.abs(xyz).max(axis=1) < 32768)).all():
+        raise ValueError('Invalid comoving coordinates')
+    return xyz.astype('<i2'), names
 
 
 if __name__ == '__main__':
-    temperature_grid(Path(sys.argv[1])).tofile(textures / 'planck-smica.bin')
-    quasars(Path(sys.argv[2])).tofile(textures / 'dr16q.bin')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('tiles', type=Path, help='Planck tile directory, or - to leave it unchanged')
+    parser.add_argument('catalog', type=Path, help='SDSS DR16Q_v4.fits')
+    args = parser.parse_args()
+    xyz, names = quasars(args.catalog)
+    if args.tiles != Path('-'):
+        temperature_grid(args.tiles).tofile(textures / 'planck-smica.bin')
+    xyz.tofile(textures / 'dr16q.bin')
+    # One line per plotted triple. Keep identifiers out of browser assets.
+    index = Path(__file__).with_name('dr16q-ids.txt.gz')
+    with index.open('wb') as out, gzip.GzipFile(filename='', fileobj=out, mode='wb', mtime=0) as dest:
+        dest.write(('\n'.join(names) + '\n').encode('ascii'))

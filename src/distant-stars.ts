@@ -5,6 +5,16 @@ import type { Routes } from './routes.ts'
 import * as THREE from 'three'
 import { createStarMaterials } from './extrasolar.ts'
 
+// These survey IDs identify objects in the NGC 6822 field, not members.
+// Gaia DR3 proper motions in mas/yr. Keep source IDs as strings.
+const foreground: Record<string, AtlasNode['foreground']> = {
+  'NGC 6822 244-2': { source: '4182260172971149184', pmRA: -.940, pmDec: -1.967, errorDec: .131 },
+  'NGC 6822 4794-6': { source: '4182450908171426560', pmRA: 2.244, pmDec: -4.034, errorDec: .114 }
+}
+export function gaiaSource (id: string) {
+  return ['Gaia DR3 · ' + id, 'https://gea.esac.esa.int/archive/?target=Gaia%20DR3%20' + id]
+}
+
 // Each survey has its own selection function and footprint. Only display
 // fields actually supplied by that survey. No inferred individual depths.
 function registerDistantStars (members: AtlasNode[], routes: Routes, open: Open, surveys: Catalogues['StellarSurveys']) {
@@ -16,7 +26,7 @@ function registerDistantStars (members: AtlasNode[], routes: Routes, open: Open,
       const pos = [[x, y], [u, v]]
       const short = name.replace(/^(LGGS |D33 |YSG |OGLE-...-|NGC 6822 |IC 1613 )/, '')
         .replace(/^(J\d{6})[\d.]+\+.*$/, '$1…')
-      const star = { stellar: true, name, short, survey, kind, ra, dec, days, mag, pos, spectral, galaxy } as AtlasNode
+      const star = { stellar: true, name, foreground: foreground[name], short, survey, kind, ra, dec, days, mag, pos, spectral, galaxy } as AtlasNode
       star.route = routes.add(group, name, { open, target: star })
       return star
     })
@@ -25,26 +35,27 @@ function registerDistantStars (members: AtlasNode[], routes: Routes, open: Open,
 
 
 function surveySource (star: AtlasNode) {
-  const vizier = 'https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=J/'
+  const vizier = 'https://cdsarc.cds.unistra.fr/viz-bin/cat/J/'
   const arxiv = 'https://arxiv.org/abs/'
   const sources = {
     v1: ['Templeton et al. · M31-V1', arxiv + '1111.0262'],
-    vilardell: ['Vilardell et al. · M31', vizier + 'A%2BA/459/321/table4'],
+    vilardell: ['Vilardell et al. · M31', vizier + 'A%2BA/459/321'],
     direct: ['Mochejska et al. · DIRECT', vizier + 'AJ/121/2032'],
-    gordon: ['Gordon et al. · Supergiants', vizier + 'ApJ/825/50/table2'],
+    gordon: ['Gordon et al. · Supergiants', vizier + 'ApJ/825/50'],
     ogle: ['OGLE · Magellanic Clouds', 'https://www.astrouw.edu.pl/ogle/ogle4/OCVS/' +
       star.galaxy.id + (star.kind === 'B' ? '/ecl/' : '/cep/')],
-    ngc6822: ['Pietrzyński et al. · Araucaria', vizier + 'AJ/128/2815/table1'],
+    ngc6822: ['Pietrzyński et al. · Araucaria', vizier + 'AJ/128/2815'],
     mennickent: ['Mennickent et al. · Araucaria', arxiv + 'astro-ph/0601395'],
-    ic1613: ['Udalski et al. · OGLE-II', vizier + 'AcA/51/221/table1'],
+    ic1613: ['Udalski et al. · OGLE-II', vizier + 'AcA/51/221'],
     antonello: ['Antonello et al. · Field A', arxiv + 'astro-ph/9906483'],
-    wlm: ['Pietrzyński et al. · WLM', vizier + 'ApJ/907/112/cepheids'],
+    wlm: ['Pietrzyński et al. · WLM', vizier + 'ApJ/907/112'],
     cb1: ['WLM-CB1 · Hubble & Webb', arxiv + '2410.16393']
   }
   return sources[star.survey as keyof typeof sources]
 }
 
 function starClass (star: AtlasNode) {
+  if (star.foreground) return 'Milky Way foreground · Eclipsing binary candidate'
   if (star.survey === 'cb1') return 'Candidate contact binary'
   return { C: 'Cepheid variable', B: 'Eclipsing binary', Y: 'Yellow supergiant' }[star.kind] ?? star.kind
 }

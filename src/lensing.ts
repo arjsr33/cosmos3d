@@ -148,13 +148,19 @@ function createBlackHoleView () {
         vec2 sky = dir*ray.y + ray.x*vec2(.5,.35);
         vec3 space = vec3(.002,.003,.009) + vec3(.008,.006,.014)*noiseAt(sky*.16);
         space += vec3(.78,.85,1.)*(stars(sky*100.)+stars(sky*161.)*.44);
+        // At wide angles b can exceed the ray table. Blend to a fixed
+        // background before its edge, instead of stretching the last ray.
+        vec2 background = screen * aspect;
+        vec3 farSky = vec3(.003,.005,.012) + vec3(.78,.85,1.) *
+          (stars(background*48.) + stars(background*74.)*.44);
+        space = mix(space, farSky, smoothstep(44., 90., b));
         vec3 light = mix(space*escape,vec3(0.),third.a) + third.rgb;
         light = light*(1.-secondary.a)+secondary.rgb;
         light = light*(1.-primary.a)+primary.rgb;
         float ring = 1.45*exp(-delta*37.)+.19*exp(-delta*4.);
         light += vec3(1.,.58,.31)*ring*(1.-.47*dir.x)*(1.-primary.a);
         light += vec3(.18,.043,.008)*exp(-delta*1.2)*escape*(1.-primary.a);
-        light += vec3(.26,.095,.022)*exp(-abs(pos.y)*1.2)*smoothstep(3.5,8.,b);
+        light += vec3(.26,.095,.022)*exp(-abs(pos.y)*1.2)*smoothstep(3.5,8.,b)*(1.-smoothstep(22.,44.,b));
         vec3 rgb = pow(1.-exp(-light*1.75),vec3(.77));
         gl_FragColor = vec4(rgb, alpha);
       }`
@@ -165,7 +171,7 @@ function createBlackHoleView () {
   let last = 0
   function draw (renderer: THREE.WebGLRenderer, zoom: number, alpha: number, moving: boolean, force: boolean, panX = 0, panY = 0) {
     const now = performance.now()
-    if (!force && (!moving || now - last < 30)) return
+    if (!force && !moving) return
     if (moving) uniforms.time.value += Math.min(.1, (now - last) / 1000)
     last = now
     const { clientWidth: w, clientHeight: h } = renderer.domElement

@@ -3,12 +3,134 @@ import { preview } from 'vite'
 import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
 
+// Compare the actual targets, including the strip above the sky on narrow phones.
+async function checkHomeControls (page) {
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    for (const [width, height, side, bottom] of [[320, 568, 0, 0], [520, 360, 0, 0], [568, 320, 44, 21]]) {
+      await page.setViewportSize({ width, height })
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: side, right: side, bottom } })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const boxes = await page.evaluate(() => {
+        const zoom = document.querySelector('#solarZoom').getBoundingClientRect()
+        const screen = document.querySelector('#displayControls').getBoundingClientRect()
+        const belt = document.querySelector('#beltLegend').getBoundingClientRect()
+        return { overlap: zoom.right > screen.left && zoom.top < screen.bottom, belt: belt.bottom }
+      })
+      assert.equal(boxes.overlap, false, 'Zoom overlaps display controls at ' + width)
+      assert.ok(boxes.belt <= height - bottom, 'Belt legend outside safe area at ' + width)
+      for (const id of ['solarIn', 'solarOut']) {
+        const target = await page.evaluate(id => {
+          const button = document.getElementById(id)
+          const r = button.getBoundingClientRect()
+          const x = r.left + r.width / 2
+          const y = r.top + r.height / 2
+          return { x, y, ownsCenter: button.contains(document.elementFromPoint(x, y)) }
+        }, id)
+        assert.ok(target.ownsCenter, id + ' centre obscured at ' + width)
+        await page.touchscreen.tap(target.x, target.y)
+        assert.equal(await page.locator('#toggleControls').getAttribute('aria-expanded'), 'true')
+      }
+      if (side) {
+        await page.locator('#find-space').click()
+        const finder = page.locator('dialog[open]:has(#universal-query)')
+        const r = await finder.boundingBox()
+        assert.ok(r && r.x >= side && r.x + r.width <= width - side && r.y + r.height <= height - bottom)
+        await page.keyboard.press('Escape')
+        await finder.waitFor({ state: 'hidden' })
+      }
+    }
+  } finally {
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 0, right: 0, bottom: 0 } })
+    await cdp.detach()
+    await page.setViewportSize({ width: 390, height: 800 })
+  }
+  console.log('Home zoom taps, belt legend and inset Finder passed')
+}
+
+async function checkColdSearch (browser, url) {
+  // A separate profile has no search history, shard cache or prior worker.
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  try {
+    await page.goto(url + '?mode=text')
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+    await page.context().setOffline(true)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.locator('#find-space').click()
+    const query = page.locator('#universal-query')
+    await query.fill('S/2023 S38')
+    const first = page.locator('#sky-option-0 strong')
+    await first.filter({ hasText: /^S\/2023 S38$/ }).waitFor()
+    await page.locator('.finder [role=alert]').waitFor()
+    await query.fill('M31')
+    await page.getByText('No matches in the available catalogues.').waitFor()
+    await query.fill('Titan')
+    await first.filter({ hasText: /^Titan$/ }).waitFor()
+    await query.press('Enter')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.getByRole('heading', { name: 'Titan', exact: true }).waitFor()
+    await page.locator('#find-space').click()
+    await query.fill('M31')
+    await page.getByText('No matches in the available catalogues.').waitFor()
+    await page.context().setOffline(false)
+    await page.getByRole('button', { name: 'Retry' }).click()
+    await first.filter({ hasText: 'Andromeda' }).waitFor()
+    await page.locator('.finder [role=alert]').waitFor({ state: 'hidden' })
+    await query.fill('Titan')
+    await first.filter({ hasText: /^Titan$/ }).waitFor()
+    assert.equal(await page.locator('#sky-results strong').filter({ hasText: /^Titan$/ }).count(), 1)
+  } finally {
+    await page.context().close()
+  }
+  console.log('First offline search, direct Solar System text links and online retry passed')
+}
+
+async function checkLargeLists (page) {
+  await page.locator('#moonSelection').click()
+  await page.waitForFunction(() => document.getElementById('planetControls').childElementCount === 293)
+  const speed = page.getByRole('slider', { name: 'Titan orbit speed', exact: true })
+  await page.emulateMedia({ forcedColors: 'active' })
+  assert.equal(await speed.evaluate(e => getComputedStyle(e).appearance), 'auto')
+  await speed.press('ArrowRight')
+  await page.emulateMedia({ forcedColors: 'none' })
+  const changed = await speed.inputValue()
+  assert.equal(changed, '1.1')
+  for (const [value, count] of [['Moon', 465], ['all', 487]]) {
+    // Observe commits directly. Timing a single animation frame can miss the first one.
+    const sizes = await page.evaluate(({ value, count }) => new Promise((resolve, reject) => {
+      const list = document.getElementById('planetControls')
+      const sizes = []
+      const observer = new MutationObserver(() => {
+        sizes.push(list.childElementCount)
+        if (list.childElementCount === count) {
+          observer.disconnect()
+          clearTimeout(timer)
+          resolve(sizes)
+        }
+      })
+      const timer = setTimeout(() => {
+        observer.disconnect()
+        reject(new Error('List did not finish rendering ' + value))
+      }, 30000)
+      observer.observe(list, { childList: true })
+      const group = document.getElementById('bodyGroup')
+      group.value = value
+      group.dispatchEvent(new Event('change', { bubbles: true }))
+    }), { value, count })
+    assert.equal(sizes[0], 20)
+    assert.ok(sizes.every((n, i) => n - (sizes[i - 1] || 0) <= 20))
+    assert.equal(await speed.inputValue(), changed)
+  }
+  console.log('Large list switches kept 20-row batches and preserved moon speeds')
+}
+
 const require = createRequire(import.meta.url)
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const url = server.resolvedUrls.local[0]
 let browser
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--enable-unsafe-swiftshader'] })
+  await checkColdSearch(browser, url)
   const page = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce', hasTouch: true })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -32,6 +154,19 @@ try {
   console.log('Local launch including splash, ms', Date.now() - opened)
   assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => /assets\/(nearby|deep)-/.test(r.name))), false)
   await audit('Explorer')
+  const credits = (await page.locator('.sources').allTextContents()).join(' ')
+  for (const text of ['Way. Galaxy illustration by NASA', 'use JPL DE440 when', 'planet tables, Small-Body Database and',
+    'NASA VTAD, ESA Rosetta / NASA NAIF and JPL radii. DAMIT', 'display. Solar System Scope', 'use CC BY']) {
+    assert.ok(credits.includes(text), text)
+  }
+  await checkHomeControls(page)
+  const earthMoon = page.locator('.moon-btn[aria-label^="Earth"]')
+  assert.equal(await earthMoon.textContent(), 'Moon')
+  assert.match(await earthMoon.getAttribute('aria-label'), /known moon/i)
+  for (const selector of ['.checkbox-label', '#globalSpeed', '#moonSpeed', '#solarZoom button', '.moon-btn']) {
+    const box = await page.locator(selector).first().boundingBox()
+    assert.ok(box && box.width >= 36 && box.height >= 36, selector)
+  }
   const speed = page.locator('#globalSpeed')
   assert.equal(await speed.getAttribute('aria-valuetext'), 'Real time')
   assert.match(await page.locator('#timeCounter').textContent(), /^\d\d:\d\d:\d\d$/)
@@ -68,10 +203,41 @@ try {
     assert.match(await page.title(), expected)
   }
   await choose('Jupitr', /Jupiter/, true)
+  await audit('Jupiter close-up')
   // Confirm that the detailed map eventually replaces its preview, including
   // browsers that use the standard texture loader instead of the worker.
   await page.waitForFunction(() => document.querySelector('#textureStatus')?.textContent === '')
   assert.equal(await page.evaluate(() => document.getElementById('spaceCanvas').getContext('webgl2').getError()), 0)
+  for (const [route, control] of [['sun', '#pauseSolar'], ['planets/jupiter', '#pauseWeather']]) {
+    await page.goto(url + '#/milky-way/solar-system/' + route)
+    await page.locator(control).waitFor()
+    await page.waitForFunction(() => document.querySelector('#textureStatus')?.textContent === '')
+    for (const [width, height] of [[519, 360], [520, 320], [568, 320], [660, 360]]) {
+      await page.setViewportSize({ width, height })
+      const geometry = await page.evaluate(() => {
+        const group = document.querySelector('#planetView')
+        const display = document.querySelector('#displayControls').getBoundingClientRect()
+        return { space: group.getBoundingClientRect().top - display.bottom,
+          overflow: group.scrollWidth - group.clientWidth, clipped: group.scrollHeight - group.clientHeight }
+      })
+      assert.ok(geometry.space >= 80 && geometry.overflow <= 1 && geometry.clipped <= 1,
+        route + ' at ' + width + '×' + height + ' ' + JSON.stringify(geometry))
+    }
+    await audit(route + ' close-up 660x360')
+    const enlarged = await page.addStyleTag({ content: 'html { font-size: 200% !important }' })
+    const panel = page.locator('#mainPanel')
+    assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth + 1), route + ' panel overflow at 200%')
+    for (const control of await panel.locator('.motion-options button').all()) {
+      assert.ok(await control.evaluate(button => {
+        button.scrollIntoView({ block: 'center' })
+        const r = button.getBoundingClientRect()
+        const p = button.closest('#mainPanel').getBoundingClientRect()
+        return r.left >= p.left && r.right <= p.right && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      }), 'Motion control clipped or obscured at 200%')
+    }
+    await enlarged.evaluate(e => e.remove())
+  }
+  await page.setViewportSize({ width: 390, height: 800 })
   // Exercise the renderer through real browser input. The storm control
   // switches labels when the camera crosses 4× in either direction.
   await page.keyboard.press('h')
@@ -114,12 +280,23 @@ try {
   await page.waitForURL(solar)
   await page.goto(url + '#/black-holes/sagittarius-a')
   await page.waitForFunction(() => document.title.startsWith('Sagittarius A'))
-  // Use the toolbar for the second exit to exercise both input paths.
+  // A button press and even an oversized wheel fling must first widen
+  // the disk. Only fresh input at the edge can leave the black hole.
+  await page.locator('#atlasOut').click()
+  assert.match(page.url(), /black-holes\/sagittarius-a$/)
+  await canvas.evaluate(node => {
+    for (let i = 0; i < 20; i++) {
+      node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 150 }))
+    }
+  })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.match(page.url(), /black-holes\/sagittarius-a$/)
   await page.locator('#atlasOut').click()
   await page.waitForURL(url + '#/milky-way')
   await page.waitForFunction(() => document.querySelectorAll('#stellarLabels button:not(.black-hole)').length > 0)
   assert.match(await page.locator('#stellarLabels').textContent(), /Sagittarius A/)
   assert.match(await page.locator('#starCount').textContent(), /distance from Sagittarius A/)
+  assert.equal(await page.locator('#mapScale').textContent(), '500 ly')
   console.log('Solar neighbourhood, history and Galactic centre exits passed')
   await choose('Titan', /Titan/)
   await page.getByRole('link', { name: 'Privacy', exact: true }).click()
@@ -141,6 +318,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#textureStatus')?.textContent === '')
   assert.equal(await page.evaluate(() => document.querySelector('#spaceCanvas').getContext('webgl2').getError()), 0)
   console.log('Direct Titan link, deferred moon labels and return to Saturn passed')
+  await checkLargeLists(page)
   // Exercise a real unbundled field without depending on survey availability.
   const field = 'https://skyserver.sdss.org/**'
   let attempts = 0
@@ -157,6 +335,37 @@ try {
   assert.equal(attempts, 2)
   await page.unroute(field)
   console.log('Survey outage, catalogue position and successful retry passed')
+  // The center pin is a separate canvas layer. Verify that the full quasar
+  // point cloud is actually drawn after both display switches were disabled.
+  await page.evaluate(() => {
+    const gl = document.querySelector('#spaceCanvas').getContext('webgl2')
+    const draw = gl.drawArrays.bind(gl)
+    window.quasarFrames = 0
+    gl.drawArrays = (mode, first, count) => {
+      if (mode === gl.POINTS && count === 125000) window.quasarFrames++
+      draw(mode, first, count)
+    }
+  })
+  const web = url + '#/cosmic-web'
+  const outer = url + '#/observable-universe'
+  await page.goto(web)
+  await page.locator('.web-tabs').waitFor()
+  await page.locator('#atlasOut').click()
+  await page.waitForURL(outer)
+  await page.waitForFunction(() => window.quasarFrames > 0)
+  const points = page.locator('input[data-layer="points"]')
+  const cutaway = page.locator('input[data-layer="cutaway"]')
+  await points.uncheck()
+  await cutaway.uncheck()
+  await page.locator('#atlasBack').click()
+  await page.waitForURL(web)
+  await page.locator('.web-tabs').waitFor()
+  await page.evaluate(() => { window.quasarFrames = 0 })
+  await page.locator('#atlasOut').click()
+  await page.waitForURL(outer)
+  await page.waitForFunction(() => window.quasarFrames > 0)
+  assert.ok(await points.isChecked() && await cutaway.isChecked())
+  console.log('Cosmic web exit restored both quasar cones')
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   await page.goto(url + '?mode=text')
   await page.keyboard.press('/')

@@ -4,6 +4,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
+import { gunzipSync } from 'node:zlib'
 import { SpaceRoutes } from '../src/routes.ts'
 import { Horizon } from '../src/horizon.ts'
 
@@ -53,5 +55,15 @@ test('DR16Q triples in comoving Mly lie inside the last-scattering radius', () =
     assert.ok(radius > 0 && radius * 1e6 < sky.surface)
     far = Math.max(far, radius)
   }
-  assert.ok(Math.abs(far - 28752.29) < 1)
+  assert.ok(Math.abs(far - 28747.97) < 1)
+})
+
+test('DR16Q designations and positions preserve the reviewed sample in matching order', () => {
+  const raw = gunzipSync(fs.readFileSync(path.join(import.meta.dirname, '..', 'tools', 'dr16q-ids.txt.gz')))
+  const ids = raw.toString('ascii').trimEnd().split('\n')
+  assert.equal(ids.length, sky.quasars)
+  assert.equal(new Set(ids).size, sky.quasars)
+  const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+  assert.equal(digest(raw), '90cd8a3004eee28ed02af40cd8b01cd97da41321f16da2e3259fd847e7353f35')
+  assert.equal(digest(read('dr16q.bin')), 'b79711ac179e4c5498fe2be395ebdcf55bffa5ea0177b7f4b1403537eb4499c1')
 })

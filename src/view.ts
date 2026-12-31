@@ -36,7 +36,7 @@ export const toolbar = model({
   info: 'Select a planet for a close-up, then drag to rotate it.' as ReactNode
 })
 export const catalog = model({
-  hosts: [] as string[], hint: '', count: '' as string, rows: null as ReactNode, empty: false
+  hosts: [] as string[], listKey: '', hint: '', count: '' as string, rows: [] as ReactNode[], empty: false
 })
 export const system = model({ visible: false, name: '', moons: '', selection: '', dense: false })
 export const focus = model({
@@ -45,7 +45,7 @@ export const focus = model({
 })
 export const sunlight = model({
   band: 'activity', motion: true, replay: false, paused: false, rate: 1, frame: 0, max: 0,
-  utc: '', play: '▶ Replay'
+  utc: '', play: 'Replay'
 })
 export const weather = model({ paused: false, rate: 1 })
 export const navigation = model({

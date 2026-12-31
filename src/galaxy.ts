@@ -265,13 +265,14 @@ function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixel
   function invalidate () {
     previous = null
   }
-  // Fit the eight nearest catalogue systems inside the field with room
+  // Fit three nearby systems for a black hole, eight for a host, with room
   // for labels. The minimum is a framing choice in light-years, not a
   // claim that the catalogue is complete inside that distance.
   function neighborhood (origin: AtlasNode) {
     const systems = hosts.filter(host => host !== origin)
     systems.sort((a, b) => origin.point.distanceToSquared(a.point) - origin.point.distanceToSquared(b.point))
-    const span = THREE.MathUtils.clamp(2.6 * (systems[7]?.point.distanceTo(origin.point) ?? 0), 32, 38000)
+    const count = Math.min(systems.length, origin.blackHole ? 3 : 8)
+    const span = THREE.MathUtils.clamp(2.6 * (systems[count - 1]?.point.distanceTo(origin.point) ?? 0), 32, 38000)
     return { origin, systems, span }
   }
   return { draw, pick, rotate, invalidate, neighborhood, get angles () { return { tilt, yaw: azimuth } }, reset () { azimuth = 0; tilt = .46; invalidate() } }

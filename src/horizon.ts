@@ -208,6 +208,24 @@ function createHorizon (globe: AtlasNode, sky: AtlasNode, web: AtlasNode, invali
   }
 
   const pending = new Set<string>(), failed = new Set<string>()
+  function request (name: string, url: string, bytes: number, receive: (data:ArrayBuffer)=>void, priority: RequestPriority = 'auto') {
+    if (pending.has(name)) return
+    pending.add(name)
+    failed.delete(name)
+    fetch(Surfaces.base + url + '?v=17', { priority }).then(response => {
+      if (!response.ok) throw Error(String(response.status))
+      return response.arrayBuffer()
+    }).then(data => {
+      if (data.byteLength !== bytes) throw Error('Incomplete data')
+      receive(data)
+    }).catch(() => failed.add(name)).finally(() => {
+      pending.delete(name)
+      invalidate()
+    })
+  }
+  function prepareQuasars (priority: RequestPriority = 'low') {
+    if (!points) request('Quasars', 'dr16q.bin', 6 * quasars, setQuasars, priority)
+  }
   function load (includePoints = true) {
     if (!map && !uniforms.temperatures.value && !pending.has('Planck map')) {
       const files = import.meta.glob<string>('/.generated/sky-preview.bin', { eager: true, query: '?url', import: 'default' })
@@ -220,23 +238,8 @@ function createHorizon (globe: AtlasNode, sky: AtlasNode, web: AtlasNode, invali
         }
       }).catch(() => {}) // Optional transition layer. The full map loads independently.
     }
-    function request (name: string, url: string, bytes: number, receive: (data:ArrayBuffer)=>void) {
-      if (pending.has(name)) return
-      pending.add(name)
-      failed.delete(name)
-      fetch(Surfaces.base + url + '?v=17').then(response => {
-        if (!response.ok) throw Error(String(response.status))
-        return response.arrayBuffer()
-      }).then(data => {
-        if (data.byteLength !== bytes) throw Error('Incomplete data')
-        receive(data)
-      }).catch(() => failed.add(name)).finally(() => {
-        pending.delete(name)
-        invalidate()
-      })
-    }
     if (!map) request('Planck map', 'planck-smica.bin', width * height, setSky)
-    if (!points && includePoints) request('Quasars', 'dr16q.bin', 6 * quasars, setQuasars)
+    if (includePoints) prepareQuasars('high')
   }
   function draw (renderer: THREE.WebGLRenderer, lens: THREE.PerspectiveCamera, camera: View, depth: number, w: number, h: number) {
     const problem = [...failed].filter(name => name === 'Planck map' || !(camera.skyMap ?? 0))
@@ -296,7 +299,7 @@ function createHorizon (globe: AtlasNode, sky: AtlasNode, web: AtlasNode, invali
       spot(sky, w / 2 + r * .61, h / 2 - r * .61, 9)
     }
   }
-  return { options, draw, pins, load }
+  return { options, draw, pins, load, prepareQuasars }
 }
 
 export { Horizon, createHorizon }

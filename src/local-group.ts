@@ -16,7 +16,7 @@ const LocalGroup = (() => {
       l: 121.17491, b: -21.57291, mpc: .77, arcmin: 190.55, size: 222,
       photos: [
         ['WISE · Infrared', 'm31', 1, 1.48, 'NASA/JPL-Caltech/UCLA', jpl + 'pia12832-our-neighbor-andromeda/',
-          'Warm dust traces rings of star formation around a blue disk of older stars. M32 lies above the center and M110 below.',
+          'WISE false-color infrared, south toward the top. Older stars appear blue (3.4 and 4.6 μm). Warm dust traces the rings in green and red (12 and 22 μm). M32 lies above the center and M110 below.',
           [['Nucleus', .5, .5, 4], ['Dust ring', .595, .566, 3.5], ['M32', .461, .429, 6], ['M110', .459, .615, 6]]],
         ['GALEX · Ultraviolet', 'm31-uv', 1, .94, 'NASA/JPL/California Institute of Technology', jpl + 'pia04921-andromeda-galaxy/',
           'The ultraviolet mosaic highlights hot young stars along the spiral arms. The edge follows the telescope’s individual exposures.']

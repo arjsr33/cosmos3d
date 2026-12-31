@@ -42,7 +42,7 @@ function ObjectRow ({ planet, index, href, satellites, preview }: RowProps) {
       <span className={type === 'Star' ? 'planet-color sun-icon' : 'planet-color'} style={style} />
       <span className="planet-name">{name}</span>
     </a>
-    {satellites && <a className="moon-btn" href={satellites} title={title} aria-label={title}>Moons</a>}
+    {satellites && <a className="moon-btn" href={satellites} title={title} aria-label={title}>{moons.length === 1 ? 'Moon' : 'Moons'}</a>}
     {type && <span className="object-kind">{parent || type}</span>}
     {(!type || parent) && <Speed index={index} planet={planet} />}
   </div>

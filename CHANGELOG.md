@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 · 1 January 2027
+
+- Added time-dependent tracks for 462 moons, corrected Saturn moon orbits and clarified which positions rely on assumptions or limited observation arcs.
+- Improved small-moon rendering and progressive catalogue loading while retaining individual speeds, orbit guides and selectable surfaces.
+- Added intermediate zoom stops around black holes and nearby stars. Restored the quasar survey on exit from the cosmic web.
+- Corrected catalogue classifications, distances, source links and several planetary and moon details.
+- Made Solar System search and direct text links available offline after installation. The wider catalogue is cached on first online search.
+- Fixed compact controls at enlarged text sizes, keyboard navigation and high-contrast slider visibility.
+
 ## 1.0.0 · 26 December 2026
 
 - Introduced Cosmos3D at [cosmos3d.org](https://cosmos3d.org/).

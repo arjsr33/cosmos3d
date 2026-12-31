@@ -68,6 +68,7 @@ interface Location extends XY {
   sloan?: boolean
   horizon?: boolean
   stellar?: boolean
+  foreground?: { source: string, pmRA: number, pmDec: number, errorDec: number }
   blackHole?: boolean
 }
 
@@ -130,6 +131,8 @@ interface System {
 interface BlackHole {
   source: string
   grade: string
+  gaiaDR3?: import('./datasets.ts').HoleRow['gaiaDR3']
+  distanceFit?: import('./datasets.ts').HoleRow['distanceFit']
   image: string
   host: string
   days: number

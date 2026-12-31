@@ -7,7 +7,7 @@ const VirgoCatalog: import('../datasets.ts').VirgoData = {
   groups: [
     ["Virgo Cluster",41220,283.9352,74.5198,15.76,3, [
       [41361,"NGC4486",187.7058,12.3912,283.7775,74.4912,-4.3,16.52,13.0,9.47,["Hubble",0.98975,14,87,"NASA, ESA and the Hubble Heritage Team (STScI/AURA); Acknowledgment: P. Cote (Herzberg Institute of Astrophysics) and E. Baltz (Stanford University)"]],
-      [41220,"NGC4472",187.445,8.0004,286.9222,70.196,-4.8,16.07,11.0,9.16,["Hubble",0.82812,14,49,"ESA/Hubble & NASA, J. Blakenslee, P Cote et al."]],
+      [41220,"NGC4472",187.445,8.0004,286.9222,70.196,-4.8,16.07,11.0,9.16,["Hubble",0.82812,14,49,"ESA/Hubble & NASA, J. Blakeslee, P. Côté et al."]],
       [42831,"NGC4649",190.9169,11.5527,295.8741,74.3178,-4.6,17.38,11.0,9.7,["Hubble",0.84521,12,60,"NASA, ESA and the Hubble Heritage (STScI/AURA)-ESA/Hubble Collaboration"]],
       [40455,"NGC4374",186.2652,12.8871,278.2033,74.4783,-4.3,16.83,7.0,9.89,["Hubble",0.89697,12,84,"NASA, ESA, P. Cote (National Research Council of Canada); Processing: Gladys Kober (NASA/Catholic University of America)"]],
       [40653,"NGC4406",186.549,12.9461,279.0825,74.6369,-4.8,17.06,11.0,9.71,["Hubble",0.8916,14,86,"ESA/Hubble & NASA, P. Cote et al."]],

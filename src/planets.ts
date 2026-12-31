@@ -9,7 +9,7 @@ export const planetData: Specification[] = [
     equatorial: 2440.5, polar: 2438.3, obliquity: 0.034, spinHours: 1407.6,
     color: 0x8c7853,
     info: {
-      diameter: '4,879 km',
+      diameter: '4,881 km',
       distance: '57.9 million km from Sun',
       day: '58.6 Earth days',
       year: '88 Earth days',
@@ -39,7 +39,7 @@ export const planetData: Specification[] = [
     info: {
       diameter: '12,756 km',
       distance: '149.6 million km from Sun',
-      day: '24 hours',
+      day: '23 h 56 min (sidereal)',
       year: '365.25 days',
       moons: 1,
       facts: 'Our home planet, the only known planet with life.'
@@ -68,7 +68,7 @@ export const planetData: Specification[] = [
       diameter: '142,984 km',
       distance: '778.5 million km from Sun',
       day: '9.9 hours',
-      year: '11.8 Earth years',
+      year: '11.9 Earth years',
       moons: 115,
       facts: 'Largest planet with a Great Red Spot storm larger than Earth.'
     }
@@ -82,7 +82,7 @@ export const planetData: Specification[] = [
       diameter: '120,536 km',
       distance: '1.43 billion km from Sun',
       day: '10.7 hours',
-      year: '29.4 Earth years',
+      year: '29.5 Earth years',
       moons: 293,
       facts: 'Famous for its spectacular ring system made of ice and rock.'
     }

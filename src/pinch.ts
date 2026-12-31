@@ -42,8 +42,8 @@ export class Pinch {
     return this.changed
   }
 
-  sample (route: string, overview = false) {
-    if (!this.changed || this.touches.size < 2) return
+  sample (route: string, overview = false, final = false) {
+    if ((!this.changed && !final) || this.touches.size < 2) return
     this.changed = false
     // Do not select a second destination under fingers still on the glass.
     if (route !== this.route) return
@@ -56,7 +56,9 @@ export class Pinch {
       this.baseline = distance
       return
     }
-    if (Math.abs(Math.log(factor)) < .003) return
+    // Suppress jitter while tracking. On lift, consume the exact remainder
+    // of an established gesture without starting a new one from a tap.
+    if (factor === 1 || ((!final || this.first) && Math.abs(Math.log(factor)) < .003)) return
     const first = this.first
     this.first = false
     this.baseline = distance

@@ -86,6 +86,8 @@ const SpaceRoutes = (() => {
         const ids = parts.map(part => slug(decodeURIComponent(part)))
         // The original sidebar linked here before the catalogue became global.
         if (ids[0] === 'milky-way' && ids[1] === 'black-holes') ids.shift()
+        // Preserve the historical catalogue typo in incoming CI Cam links.
+        if (ids[0] === 'black-holes' && ids[1] === 'cl-cam') ids[1] = 'ci-cam'
         if (ids.includes('')) return null
         let route = root
         for (const id of ids) {

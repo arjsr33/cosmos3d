@@ -215,14 +215,17 @@ const Appearance = (() => {
       return links
     }
     if (!type || name === 'Moon') links.push(scope)
-    else if (!data.procedural) links.push(['NASA VTAD model', nasa + 'resource/' + name.toLowerCase() + '-3d-model/'])
+    else if (!data.procedural) links.push([reconstructed.has(name) ? 'NASA artist’s concept · 3D model' : 'NASA VTAD model', nasa + 'resource/' + name.toLowerCase() + '-3d-model/'])
     if (name === 'Jupiter') links.push(
       ['Storm texture · NASA/JPL Galileo', nasa + 'photojournal/mosaic-of-jupiters-great-red-spot-in-the-near-infrared/'],
       ['Voyager & Hubble jets', 'https://britastro.org/jupiter/guide/P2_Jetstreams.pdf'],
       ['Hubble winds', nasa + 'asset/hubble/winds-in-jupiters-great-red-spot/'],
       ['Circulation · Rogers (2008)', 'https://britastro.org/jupiter/JBAA-118-1_GRS-paper.pdf']
     )
-    if (name === 'Neptune' || name === 'Uranus') links.push(['Oxford color study', 'https://www.physics.ox.ac.uk/news/true-colours-neptune-and-uranus'])
+    if (name === 'Neptune' || name === 'Uranus') links.push(
+      ['Irwin et al. · Planet colors', 'https://doi.org/10.1093/mnras/stad3761'],
+      ['Irwin et al. · Download paper (PDF, 2.3 MB)', 'https://ndownloader.figshare.com/files/44406125'],
+      ['Oxford color study', 'https://www.physics.ox.ac.uk/news/true-colours-neptune-and-uranus'])
     if (name === 'Haumea') links.push(['Ring · Ortiz et al. (2017)', 'https://www.nature.com/articles/nature24051'])
     if (type === 'Dwarf planet') links.push(['NASA observations', nasa + 'dwarf-planets/' + name.toLowerCase() + '/'])
     if (look.ridge) links.push(['Cassini ring moons', nasa + 'missions/cassini/cassini-finds-saturns-rings-coat-tiny-moons/'])

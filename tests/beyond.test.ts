@@ -60,7 +60,8 @@ test('all black holes and events resolve uniquely without assigning a sky direct
   for (const item of objects) {
     const route = map.add(directory, item.name, { target: item })
     assert.equal(targetAt(map, route.href), item)
-    assert.equal(!!item.position, item.kind !== 'Merger')
+    assert.equal(!!item.position, item.kind !== 'Merger' && !!item.pc)
+    if (!item.position && item.kind !== 'Merger') assert.ok(item.lb && !item.neighbors)
   }
   assert.deepEqual(targetAt(map, '#/black-holes/sagittarius-a').position, [0, 0, 0])
   assert.equal(targetAt(map, '#/black-holes/gw150914').kind, 'Merger')
@@ -68,12 +69,13 @@ test('all black holes and events resolve uniquely without assigning a sky direct
   assert.equal(objects.filter(o => o.grade).length, 100)
 })
 
-test('a missing depth uses five independent X-ray binaries and stays within the donor range', () => {
+test('a missing depth uses three to five nearby, independent X-ray binaries and stays within the donor range', () => {
   const estimated = objects.filter(o => o.neighbors)
-  assert.equal(estimated.length, 46)
+  assert.equal(estimated.length, 37)
   for (const o of estimated) {
     assert.ok(o.neighbors)
-    assert.equal(o.neighbors.length, 5)
+    assert.ok(o.neighbors.length >= 3 && o.neighbors.length <= 5)
+    assert.ok(o.contributors.every(d => d.angle < 10 && d.name !== 'GS 1354-64'))
     assert.ok(o.spread[0] <= o.pc && o.pc <= o.spread[1])
     assert.equal(catalogue.find(x => x.name === o.name)!.pc, undefined)
     for (const name of o.neighbors) {

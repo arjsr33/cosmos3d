@@ -4,6 +4,7 @@ import { actions, atlas } from './view.ts'
 import { render } from './ui.tsx'
 import { flushSync } from 'react-dom'
 import type { CSSProperties } from 'react'
+import { holeRegion } from './black-hole-zoom.ts'
 import { zoomProgress } from './pinch.ts'
 import type { AtlasNode, Label, Sky, Pointer, MapView } from './atlas.ts'
 import type { Catalogues } from './datasets.ts'
@@ -339,6 +340,10 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
     if (item) go(item === destination ? item.star : item.route)
   }
 
+  function regionalStop () {
+    return focus.blackHole && neighborhood?.origin === focus ? holeRegion(neighborhood.span) : full
+  }
+
   function zoom (factor: number, event?: Pointer) {
     if (beyond.active) return beyond.zoomBy(factor, event)
     if (!destination) {
@@ -354,7 +359,9 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
       if (hit && now - lastWheel > 480) focus = hit
       lastWheel = now
       const base = journey && journey.duration > 500 && factor > 1 ? Math.max(1, level) : target
-      const next = Math.min(full, base - Math.log(factor) * 2.5)
+      const stop = regionalStop()
+      const limit = factor < 1 && base < stop ? stop : full
+      const next = Math.min(limit, base - Math.log(factor) * (focus.blackHole ? 1.4 : 2.5))
       if (next < .6) return activate(focus)
       travel(next, 250)
     } else if (destination !== home) {
@@ -412,7 +419,9 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
     get active () { return destination !== home || level > local },
     get exploring () { return destination !== home },
     get moving () { return !!journey || beyond.moving },
-    get overview () { return beyond.active ? beyond.overview : !destination && target === full },
+    get overview () {
+      return beyond.active ? beyond.overview : !destination && (target === full || target === regionalStop())
+    },
     openSolar, draw, zoom, pick, activate, back,
     resize () { map?.invalidate(); beyond.invalidate() },
     toggle () {

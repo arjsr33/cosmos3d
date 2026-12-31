@@ -5,6 +5,7 @@ import './mount.tsx'
 import { flushSync } from 'react-dom'
 import { actions, belts, catalog, focus, loading, status, system, toolbar, tooltip as tip } from './view.ts'
 import { objectRow, renderFacts, renderLabels } from './solar-ui.tsx'
+import { fixedEllipse, guideCircle, MoonBatch } from './moon-batch.ts'
 import { SolarLabels } from './solar-labels.ts'
 import { Pinch } from './pinch.ts'
 import type { Specification, Inspection, SolarBody } from './bodies.ts'
@@ -22,6 +23,8 @@ import { createDebris, createCometTail } from './debris.ts'
 import { SpaceRoutes } from './routes.ts'
 import { createNavigation } from './navigation.ts'
 import { Appearance } from './appearance.ts'
+import { createMoonCache, moonDate, LunarGuide, type OrbitGuide } from './moon-tracks.ts'
+import { MoonFits } from './catalogues/moon-fits.ts'
 import { Catalog } from './catalog.ts'
 import { Orbits } from './orbits.ts'
 import { Ephemeris } from './ephemeris.ts'
@@ -37,6 +40,21 @@ type Target = THREE.Object3D | AtlasNode
 let prepareRoute: ReturnType<typeof catalogueLoader>, ephemeris: PositionTable | undefined
 let quality: Quality = 'auto'
 let frameBudget = new FrameBudget()
+const trackFiles = import.meta.glob<string>('/src/catalogues/tracks/*.bin', { query: '?url&no-inline', import: 'default', eager: true })
+const moonCache = createMoonCache(async key => {
+  const response = await fetch(trackFiles['/src/catalogues/tracks/' + key + '.bin'])
+  if (!response.ok) throw new Error('Satellite data HTTP ' + response.status)
+  return response.arrayBuffer()
+}, () => {
+  // An earlier system may have finished loading after navigation. Never
+  // switch focus, reset the clock or interrupt a flight when data arrives.
+  if (!systemHost || voyage?.active) return
+  for (const body of activeBodies) if (body.host) updatePlanetPosition(body)
+  if (infoTarget?.host === systemHost && (byId('planetModal') as HTMLDialogElement).open) {
+    renderPlanetInfo(infoTarget)
+  }
+})
+let infoTarget: SolarBody | undefined
 const positionFiles = import.meta.glob<string>('/.generated/de440-*.bin', { query: '?url', import: 'default', eager: true })
 let scene: THREE.Scene, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer
 let sun: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>, clock: THREE.Timer
@@ -73,7 +91,9 @@ const planetLabels = byId('planetLabels')
 const labels = new SolarLabels()
 const projected = new THREE.Vector3()
 const viewportSize = new THREE.Vector2()
-let captionHeight = 0
+let inspectionTop = 0
+let inspectionBottom = 0
+const overlayBounds: { x: number, y: number, w: number, h: number }[] = []
 let frameCount = 0
 let lastFpsTime = 0
 let currentFps = 60
@@ -191,13 +211,12 @@ function updateCameraPosition () {
     const { planet, progress, zoom } = inspection
     const { x: clientWidth, y: clientHeight } = viewportSize
     const hidden = document.body.classList.contains('controls-hidden')
-    const top = hidden ? 0 : 64
-    const bottom = hidden ? 0 : captionHeight + 28
+    const top = hidden ? 0 : inspectionTop
+    const bottom = hidden ? 0 : inspectionBottom
     const minorAxis = Math.min(clientHeight, clientWidth)
-    const fraction = THREE.MathUtils.clamp((clientHeight - top - bottom) / minorAxis, 0.32, 0.75)
-    // Frame the globe in the space between the screen buttons and the caption.
-    const clearance = (clientHeight - fraction * minorAxis) / 2
-    offsetY = -2 * progress * Math.max(0, bottom - clearance) / clientHeight
+    // Fit the default disc between the actual controls. Deliberate zoom can fill the screen.
+    const fraction = Math.min(0.75, Math.max(1, clientHeight - top - bottom) / minorAxis)
+    offsetY = progress * (top - bottom) / clientHeight
     const fit = Math.hypot(1, 1 / (Math.tan(22.5 * radians) * fraction))
     const range = fit * (planet.mesh.userData.ringSize || 1)
     // Keep the lens outside even the equatorial radius and the near clip plane.
@@ -250,9 +269,13 @@ function hideLoadingScreen () {
   }, reducedMotion.matches ? 0 : 180)
 }
 
+function quietMoon (body: SolarBody) {
+  return body.host?.dense && body.data.simplified
+}
+
 function mountLabels () {
   // The renderer needs button refs immediately for the first projected frame.
-  flushSync(() => renderLabels([star, ...bodies.filter(body => body.mesh)], inspectPlanet, (body, delta) => {
+  flushSync(() => renderLabels([star, ...bodies.filter(body => body.mesh && !quietMoon(body))], inspectPlanet, (body, delta) => {
     if (delta < 0 && body !== systemHost) inspectPlanet(body)
     else if (delta < 0) zoomBy(1.13)
   }))
@@ -260,6 +283,7 @@ function mountLabels () {
 
 // Orbit paths with the same appearance can reuse uniforms and render state.
 const orbitMaterials = new Map<string, THREE.LineBasicMaterial>()
+const smallGuide = guideCircle(96)
 
 // Keep clocks and routes for every moon. Allocate its render resources
 // only on the first visit to a system that displays it.
@@ -275,25 +299,41 @@ function createBodyGraphics (state: SolarBody) {
     material = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
     orbitMaterials.set(key, material)
   }
-  const orbitVertices = new THREE.BufferAttribute(new Float32Array((data.simplified ? 96 : 512) * 3), 3)
-  const path = new THREE.LineLoop(new THREE.BufferGeometry().setAttribute('position', orbitVertices), material)
-  const trailGeometry = new THREE.BufferGeometry()
-  const positions = new THREE.BufferAttribute(new Float32Array(trailLength * 3), 3)
-  positions.setUsage(THREE.DynamicDrawUsage)
-  trailGeometry.setAttribute('position', positions)
-  const trail = new THREE.Line(trailGeometry, new THREE.LineBasicMaterial({
-    color: data.color, transparent: true, opacity: 0.95, depthWrite: false
-  }))
-  // The vertices move in the group's coordinates. Only the parent
-  // transform changes during flights between the solar and moon systems.
-  path.matrixAutoUpdate = trail.matrixAutoUpdate = false
-  trail.frustumCulled = false
-  Object.assign(state, { mesh, path, trail })
-  if (!data.parent) solarGroup.add(mesh, path, trail)
+  // Both fitted and fallback paths of dense satellites are transformed
+  // unit circles. Never allocate or populate a second copy per satellite.
+  const geometry = quietMoon(state) ? smallGuide : new THREE.BufferGeometry().setAttribute('position',
+    new THREE.BufferAttribute(new Float32Array((data.simplified ? 96 : 512) * 3), 3))
+  const path = new THREE.LineLoop(geometry, material)
+  path.matrixAutoUpdate = false
+  Object.assign(state, { mesh, path })
+  if (!data.parent) solarGroup.add(mesh, path)
   if (data.type === 'Comet') {
     state.tail = createCometTail()
     solarGroup.add(state.tail)
   }
+}
+
+// Allocate history only when trails are requested. A hidden trail has no
+// history and need not participate in scene traversal or matrix updates.
+function setTrail (body: SolarBody, visible: boolean) {
+  if (!visible) {
+    if (body.trail) {
+      body.trail.removeFromParent()
+      body.trail.geometry.setDrawRange(0, 0)
+    }
+    return
+  }
+  if (!body.trail) {
+    const geometry = new THREE.BufferGeometry()
+    const positions = new THREE.BufferAttribute(new Float32Array(trailLength * 3), 3)
+    geometry.setAttribute('position', positions.setUsage(THREE.DynamicDrawUsage))
+    geometry.setDrawRange(0, 0)
+    body.trail = new THREE.Line(geometry, new THREE.LineBasicMaterial({
+      color: body.data.color, transparent: true, opacity: 0.95, depthWrite: false
+    }))
+    body.trail.matrixAutoUpdate = body.trail.frustumCulled = false
+  }
+  if (!body.trail.parent) (body.host ? moonGroup : solarGroup).add(body.trail)
 }
 
 function createPlanets () {
@@ -334,6 +374,13 @@ function setEpoch (timestamp: number) {
   clock.reset()
 }
 
+// In a host close-up the planet's equator is horizontal. Use one near-equatorial
+// moon per host to approximate that plane. Preserve relative 3D directions and
+// keep the unrotated J2000 orbit for numerical readouts.
+const planeGuide: Record<string, string> = {
+  Mars: 'Phobos', Jupiter: 'Io', Saturn: 'Enceladus', Uranus: 'Ariel',
+  Neptune: 'Proteus', Pluto: 'Charon'
+}
 function initializeOrbit (state: SolarBody) {
   const { data } = state
   const orbit = data.elements
@@ -344,6 +391,14 @@ function initializeOrbit (state: SolarBody) {
     .setFromAxisAngle(new THREE.Vector3(0, 1, 0), orbit.node * radians)
     .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), orbit.tilt * radians))
     .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), data.obliquity * radians))
+  if (data.parent && MoonFits[data.name]) {
+    const [tilt, node] = MoonFits[planeGuide[data.parent]]
+    const view = new THREE.Quaternion()
+      .setFromAxisAngle(new THREE.Vector3(1, 0, 0), -tilt * radians)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -node * radians))
+    state.viewRotation = view
+    state.axisRotation.premultiply(view)
+  }
 }
 
 function compactMoonAxis (planet: SolarBody, moons: SolarBody[]) {
@@ -360,15 +415,17 @@ function compactMoonAxis (planet: SolarBody, moons: SolarBody[]) {
   return Math.max(Math.min(axis, 29 / (1 + orbit.e)), (host.radius + planet.data.displayRadius) / (1 - orbit.e))
 }
 
+let compactSpacing = true
 function setOrbitScale (refresh = true) {
   zoomTarget = null
   const compact = byId('orbitScale').value === 'compact'
+  compactSpacing = compact
   sun.scale.setScalar(compact ? 1.8 : 0.15)
   const moons = systemHost ? deferredMoons ?? activeBodies.slice(1) : []
   const kmScale = moons.length ? 30 / Math.max(...moons.map(({ orbit }) => orbit.a * (1 + orbit.e))) : 1
   const scaled = systemHost && deferredMoons ? [systemHost, ...deferredMoons] : activeBodies
   scaled.forEach(planet => {
-    const { orbit, data, mesh, path, trail } = planet
+    const { orbit, data, mesh, trail } = planet
     if (planet === systemHost) {
       planet.axis = 0
       const radiusKm = data.diameter ? data.diameter / 2 : data.equatorial
@@ -386,19 +443,7 @@ function setOrbitScale (refresh = true) {
     if (deferredMoons && !activeBodies.includes(planet)) return
     mesh.material.uniforms.localSystem.value = !!systemHost
     mesh.scale.set(1, data.polar / data.equatorial, data.depth ?? 1).multiplyScalar(planet.radius)
-    if (planet !== systemHost && (planet.plottedOrbit !== orbit || planet.plottedAxis !== planet.axis)) {
-      // The orbit's sample count never changes. Update the same attribute
-      // rather than disposing GPU handles belonging to an earlier context.
-      const vertices = path.geometry.getAttribute('position')
-      for (let j = 0; j < vertices.count; j++) {
-        vertices.setXYZ(j, ...orbit.point(2 * Math.PI * j / vertices.count, planet.axis))
-      }
-      vertices.needsUpdate = true
-      path.geometry.boundingSphere = null
-      planet.plottedOrbit = orbit
-      planet.plottedAxis = planet.axis
-    }
-    trail.geometry.setDrawRange(0, 0)
+    trail?.geometry.setDrawRange(0, 0)
     updatePlanetPosition(planet)
   })
   if (systemHost) {
@@ -439,10 +484,66 @@ function orbitPosition (body: SolarBody, axis: number) {
   return [xyz[0] * scale, xyz[1] * scale, xyz[2] * scale]
 }
 
+const lunarGuide = new LunarGuide()
+const guideRotation = new THREE.Matrix4()
+const guideOrientation = new THREE.Quaternion()
+const spinAxis = new THREE.Vector3(0, 1, 0)
+const spinRotation = new THREE.Quaternion()
+function setOrbitGuide (body: SolarBody, track: OrbitGuide | null, scale: number, rotation?: THREE.Quaternion) {
+  const { orbit, path, axis } = body
+  const dynamic = !!track
+  if (body.plottedOrbit !== orbit || body.plottedTrack !== dynamic || (!dynamic && body.plottedAxis !== axis)) {
+    const shared = path.geometry === smallGuide
+    if (!shared) {
+      const vertices = path.geometry.getAttribute('position')
+      for (let j = 0; j < vertices.count; j++) {
+        const t = 2 * Math.PI * j / vertices.count
+        if (dynamic) vertices.setXYZ(j, Math.cos(t), Math.sin(t), 0)
+        else vertices.setXYZ(j, ...orbit.point(t, axis))
+      }
+      vertices.needsUpdate = true
+      path.geometry.boundingSphere = null
+    }
+    body.plottedOrbit = orbit
+    body.plottedAxis = axis
+    body.plottedTrack = dynamic
+    body.trail?.geometry.setDrawRange(0, 0)
+    path.matrix.identity()
+    if (rotation) path.matrix.makeRotationFromQuaternion(rotation)
+    if (!dynamic && shared) path.matrix.multiply(fixedEllipse(orbit, axis))
+    path.matrixWorldNeedsUpdate = true
+  }
+  if (track) {
+    track.path(path.matrix, scale, true)
+    if (rotation) {
+      // Sibling tracks share a reference frame. Rebuild only on a change.
+      if (!guideOrientation.equals(rotation)) {
+        guideRotation.makeRotationFromQuaternion(rotation)
+        guideOrientation.copy(rotation)
+      }
+      path.matrix.premultiply(guideRotation)
+    }
+    path.matrixWorldNeedsUpdate = true
+  }
+}
+
 function updatePlanetPosition (planet: SolarBody) {
   const { mesh, orbit, days, axis, data, tail } = planet
   if (planet === systemHost) mesh.position.set(0, 0, 0)
-  else mesh.position.fromArray(orbitPosition(planet, axis))
+  else {
+    if (batch) batch.dirty = true
+    const jd = planet.host ? moonDate(epoch, days) : 0
+    const satellite = planet.host ? moonCache.tracks.get(data.name)?.at(jd) : null
+    const track = satellite ?? (data.name === 'Moon' && ephemeris ? lunarGuide.at(ephemeris, jd) : null)
+    const scale = satellite && compactSpacing
+      ? satellite.compactScale(axis / orbit.a, planet.host!.radius + planet.radius)
+      : axis / orbit.a
+    const rotation = track ? planet.host?.systemRotation : planet.viewRotation
+    if (track) mesh.position.copy(track.position).multiplyScalar(scale)
+    else mesh.position.fromArray(orbitPosition(planet, axis))
+    if (rotation) mesh.position.applyQuaternion(rotation)
+    setOrbitGuide(planet, track, scale, rotation)
+  }
   if (tail) {
     const au = mesh.position.length() * orbit.a / axis
     const length = Math.max(0, 3.5 - au) * planet.radius * 9
@@ -452,9 +553,16 @@ function updatePlanetPosition (planet: SolarBody) {
     tail.visible = mesh.visible && !inspection && length > 0
   }
   if (inspection?.planet !== planet) {
-    if (planet === systemHost) mesh.quaternion.identity()
-    else mesh.quaternion.copy(planet.axisRotation)
-    mesh.rotateY(spinAngle(days, spinPeriod(data)))
+    const period = spinPeriod(data)
+    if (!period && planet !== systemHost) {
+      // Most small moons have no measured spin. Their axes change only
+      // on a date reset or when returning from a rotated inspection.
+      if (!mesh.quaternion.equals(planet.axisRotation)) mesh.quaternion.copy(planet.axisRotation)
+    } else {
+      spinRotation.setFromAxisAngle(spinAxis, spinAngle(days, period))
+      if (planet !== systemHost) spinRotation.premultiply(planet.axisRotation)
+      mesh.quaternion.copy(spinRotation)
+    }
   }
 }
 
@@ -468,13 +576,14 @@ function updateVisibility () {
   // Mercury, Venus and small bodies stay under this group in close-up.
   solarGroup.visible = showSolar || inspection?.planet.mesh.parent === solarGroup
   moonGroup.visible = !!systemHost
+  batch?.setEnabled(!inspection)
   sun.visible = showSolar || inspection?.planet === star
   star.label.hidden = !showSolar || !!flight
   debris.show(showSolar, byId('orbitScale').value === 'compact', belts.read())
   system.update({ visible: !!systemHost && !inspection })
   // A direct surface route never draws the sibling labels. Mount them
   // when the system is actually visible, including the first zoom out.
-  if (!inspection && systemHost && activeBodies.some(body => !body.label)) mountLabels()
+  if (!inspection && systemHost && activeBodies.some(body => !body.label && !quietMoon(body))) mountLabels()
   const active = new Set(activeBodies)
   bodies.forEach(planet => {
     if (!planet.mesh) return
@@ -485,12 +594,10 @@ function updateVisibility () {
     planet.mesh.visible = visible || inspection?.planet === planet
     if (planet.mesh.visible) Surfaces.prepare(planet.mesh)
     planet.path.visible = showPath && showOrbits && named
-    planet.trail.visible = showPath && showTrails && named
-    if (!planet.trail.visible) planet.trail.geometry.setDrawRange(0, 0)
+    setTrail(planet, showPath && showTrails && named)
     if (planet.tail) planet.tail.visible = visible && planet.tail.scale.y > 0
     // In crowded systems keep the prominent labels and allow picking any moon.
-    const quiet = planet.host?.dense && planet.data.simplified
-    planet.named = visible && named && !quiet && !flight
+    planet.named = visible && named && !quietMoon(planet) && !flight
     if (planet.label) planet.label.hidden = !planet.named
   })
 }
@@ -513,9 +620,8 @@ function positionPlanetLabels () {
   if (!systemHost) Surfaces.refineSun(sun.material.uniforms, sunRadius * renderer.getPixelRatio())
   labels.begin()
   if (labelsVisible && !systemHost) labels.add(star.label, width / 2, height / 2, sunRadius)
-  if (systemHost && !document.body.classList.contains('controls-hidden')) {
-    labels.reserve(width / 2, height, width / 2, 92)
-    labels.reserve(width, 0, 275, 56)
+  if (labelsVisible && !document.body.classList.contains('controls-hidden')) {
+    for (const { x, y, w, h } of overlayBounds) labels.reserve(x, y, w, h)
   }
 
   let candidate: SolarBody['mesh'] | undefined
@@ -523,7 +629,8 @@ function positionPlanetLabels () {
   const ratio = renderer.getPixelRatio()
   // Reserve the projected disks before placing names around them.
   activeBodies.forEach(({ mesh, radius: bodyRadius, label, named, data }) => {
-    if (!mesh.visible) return
+    // Unlabelled procedural moons have no streamed maps or variable mesh levels.
+    if (!mesh.visible || (!named && data.simplified && data.procedural && !data.model)) return
     point.copy(mesh.position).applyMatrix4(camera.matrixWorldInverse)
     const radius = bodyRadius * focalLength / -point.z
     if (radius > 0) {
@@ -615,7 +722,9 @@ function browseCatalog () {
     }, catalogRevision))
   }
   const inSystem = !term && group === systemHost?.data.name
-  catalog.update({ rows, empty: !rows.length, count: inSystem ? '' : String(rows.length),
+  // A replacement list needs a fresh first chunk, even when both lists are long.
+  const listKey = term ? 'filter:' + term : group + (inSystem && systemHost?.showAll ? ':all' : '')
+  catalog.update({ listKey, rows, empty: !rows.length, count: inSystem ? '' : String(rows.length),
     hint: inSystem ? moonStatus(systemHost!) + '. Adjust individual orbit speeds below.'
       : 'Zoom into the Sun to explore a flare. Zoom toward a planet to see its moons.' })
   updateVisibility()
@@ -630,20 +739,38 @@ function moonStatus (host: SolarBody) {
   return `${total} known ${noun} · ${shown}`
 }
 
+const batches = new WeakMap<SolarBody, MoonBatch>()
+let batch: MoonBatch | undefined
+
 // A direct surface link only needs the target mesh. Compute scale from the
 // complete orbit list so its size is identical when returning to the system.
 let deferredMoons: SolarBody[] | undefined
 function refreshSystem (surface?: SolarBody) {
   const host = systemHost!
+  void moonCache.prepare(host.data.name, host.showAll)
   const moons = (host.showAll ? host.moons : host.featured).slice()
   for (const moon of moons) if (!moon.orbit) initializeOrbit(moon)
+  host.systemRotation = host.featured.find(body => body.viewRotation)?.viewRotation
   moons.sort((a, b) => a.orbit.a - b.orbit.a)
+  batch?.setEnabled(false)
+  batch = undefined
   moonGroup.clear()
   deferredMoons = surface ? moons : undefined
   const visible = surface ? moons.filter(moon => moon === surface) : moons
   for (const moon of visible) {
     if (!moon.mesh) createBodyGraphics(moon)
-    moonGroup.add(moon.mesh, moon.path, moon.trail)
+    moonGroup.add(moon.mesh, moon.path)
+  }
+  if (host.dense && host.showAll && !surface) {
+    batch = batches.get(host)
+    if (!batch) {
+      const small = visible.filter(({ data }) => data.simplified && data.procedural && !data.model)
+      if (small.length) {
+        batch = new MoonBatch(small)
+        batches.set(host, batch)
+      }
+    }
+    batch?.attach(moonGroup)
   }
   activeBodies = [host, ...visible]
   system.update({ name: host.data.name, moons: moonStatus(host), dense: host.dense,
@@ -660,6 +787,8 @@ function switchSystem (host: SolarBody|null, animate = false, surface?: SolarBod
   const previous = systemHost
   flight = null
   if (previous) {
+    batch?.setEnabled(false)
+    batch = undefined
     moonGroup.clear()
     deferredMoons = undefined
     solarGroup.add(previous.mesh)
@@ -868,10 +997,26 @@ function setupEventListeners () {
   })
 
   // The canvas also changes size when the panel is toggled.
-  new ResizeObserver(resizeViewport).observe(byId('viewport'))
-  new ResizeObserver(([entry]) => {
-    captionHeight = entry.borderBoxSize?.[0]?.blockSize ?? byId('planetView').offsetHeight
-  }).observe(byId('planetView'))
+  const viewport = byId('viewport')
+  const display = byId('displayControls')
+  const caption = byId('planetView')
+  const controls = [display, byId('solarZoom'), byId('beltLegend'), byId('systemView')]
+  new ResizeObserver(resizeViewport).observe(viewport)
+  // Measure only on layout changes, never in the animation loop.
+  const framing = new ResizeObserver(() => {
+    const sky = viewport.getBoundingClientRect()
+    inspectionTop = display.getBoundingClientRect().bottom - sky.top + 10
+    inspectionBottom = caption.hidden ? 0 : sky.bottom - caption.getBoundingClientRect().top + 10
+    overlayBounds.length = 0
+    for (const control of controls) {
+      const box = control.getBoundingClientRect()
+      if (box.width && box.height) overlayBounds.push({
+        x: box.left - sky.left + box.width / 2, y: box.top - sky.top + box.height / 2,
+        w: box.width / 2 + 2, h: box.height / 2 + 2
+      })
+    }
+  })
+  for (const node of [viewport, caption, ...controls]) framing.observe(node, { box: 'border-box' })
 
 }
 
@@ -963,7 +1108,6 @@ function setSpin (spin: boolean) {
   focus.update({ spinning: spin })
 }
 
-const spinAxis = new THREE.Vector3(0, 1, 0)
 const spinStep = new THREE.Quaternion()
 const stormAngles = new THREE.Euler()
 function updateInspection (seconds: number, deltaDays = 0) {
@@ -1088,8 +1232,8 @@ function setupPointerControls () {
   function zoomScope () {
     return voyage?.overview ? location.hash + ':overview' : location.hash
   }
-  function applyPinch () {
-    const step = pinch.sample(location.hash, voyage?.overview)
+  function applyPinch (final = false) {
+    const step = pinch.sample(location.hash, voyage?.overview, final)
     if (!step) return
     if (step.first || voyage?.active) zoomAt(step.point, step.factor)
     else zoomBy(step.factor)
@@ -1114,6 +1258,7 @@ function setupPointerControls () {
     pointer.y = 1 - ((event.clientY - rect.top) / rect.height) * 2
     raycaster.setFromCamera(pointer, camera)
     hits.length = 0
+    batch?.preparePicking()
     for (const { mesh } of activeBodies) if (mesh.visible) mesh.raycast(raycaster, hits)
     if (sun.visible) sun.raycast(raycaster, hits)
     let nearest: THREE.Intersection | undefined
@@ -1206,7 +1351,7 @@ function setupPointerControls () {
 
   canvas.addEventListener('pointerup', e => {
     if (e.pointerType === 'touch') {
-      applyPinch()
+      applyPinch(true)
       pinch.end(e.pointerId)
     }
     if (drag?.id !== e.pointerId) return
@@ -1417,17 +1562,23 @@ function toggleOrbitTrails () {
   updateVisibility()
   activeBodies.forEach(({ trail }) => {
     // Start a fresh segment after any gap in recording.
-    trail.geometry.setDrawRange(0, 0)
+    trail?.geometry.setDrawRange(0, 0)
   })
 }
 
-function showPlanetInfo (planet: SolarBody) {
+function renderPlanetInfo (planet: SolarBody) {
   const solar = planet === star ? Solar.details() : null
   const details = solar ? 'Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.' : (planet.mesh.material.uniforms.seeThrough?.value
     ? 'Near-infrared brightness at 938 nm, separate from visible color' : planet.data.surface)
-  const placement = Placement.solar(planet, epoch, byId('orbitScale').value === 'compact', ephemeris)
+  const placement = Placement.solar(planet, epoch, byId('orbitScale').value === 'compact', ephemeris,
+    moonCache.tracks.get(planet.data.name))
   flushSync(() => renderFacts({ planet, solar: solar?.explanation, details, placement,
     moons: planet.moons ? moonStatus(planet) : '', sources: solar?.sources || Appearance.sources(planet.data) }))
+}
+
+function showPlanetInfo (planet: SolarBody) {
+  infoTarget = planet
+  renderPlanetInfo(planet)
   hideTooltip()
   const modal = byId('planetModal')
   modal.showModal()
@@ -1462,7 +1613,7 @@ function updateStats () {
 }
 
 function updateOrbitTrail (planet: SolarBody) {
-  const geometry = planet.trail.geometry
+  const geometry = planet.trail!.geometry
   const positions = geometry.getAttribute('position')
   let count = geometry.drawRange.count
   if (count === positions.count) {
@@ -1538,7 +1689,7 @@ function animate (timestamp?: number) {
     } else for (const planet of activeBodies) {
       if (planet.speedMultiplier === 0 || (planet.host && moonSpeed === 0)) continue
       updatePlanetPosition(planet)
-      if (planet.trail.visible) updateOrbitTrail(planet)
+      if (planet.trail?.parent) updateOrbitTrail(planet)
     }
   }
   if (zoomTarget !== null) {
@@ -1564,6 +1715,7 @@ function animate (timestamp?: number) {
 
   updateStats()
   positionPlanetLabels()
+  batch?.update()
   renderer.render(scene, camera)
 }
 
