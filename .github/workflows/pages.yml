@@ -20,6 +20,7 @@ jobs:
     outputs:
       entry: ${{ steps.check.outputs.entry }}
       worker_hash: ${{ steps.check.outputs.worker_hash }}
+      catalogues: ${{ steps.check.outputs.catalogues }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,3 +137,32 @@ jobs:
         env:
           SITE: https://www.cosmos3d.org/
         run: *verify_site
+
+  verify-catalogues:
+    name: Verify catalogue cache hits
+    needs: [build, cloudflare]
+    if: >-
+      github.repository == 'arjsr33/cosmos3d' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # No deployment environment, Cloudflare credentials or installed packages.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.nvmrc
+            /tools/catalogue-cache.ts
+            /tools/verify-catalogues.ts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Verify deployed catalogue hashes and edge hits
+        env:
+          CATALOGUE_MANIFEST: ${{ needs.build.outputs.catalogues }}
+        run: node --experimental-strip-types tools/verify-catalogues.ts

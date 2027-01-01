@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, readFileSync, readdirSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
+import { tsImport } from 'tsx/esm/api'
 
 const read = path => readFileSync('dist/' + path, 'utf8')
 const assets = readdirSync('dist/assets')
@@ -17,10 +18,9 @@ const cache = read('space-cache.js')
 const shell = JSON.parse(cache.match(/^const shell = (.+)$/m)[1])
 for (const file of shell) assert.ok(read(file).length > 0, file)
 const catalogues = JSON.parse(cache.match(/^const catalogues = (.+)$/m)[1])
-for (const name of ['black-holes', 'exoplanets', 'stellar-surveys', 'virgo-catalog', 'cosmic-catalog', 'survey-catalog', 'index']) {
-  const path = 'assets/' + assets.find(file => file.startsWith(name + '-') && file.endsWith('.json'))
-  assert.ok(catalogues.includes(path) && !shell.includes(path), name + ' must migrate by fingerprint without precaching')
-}
+const { catalogueManifest } = await tsImport('./catalogue-cache.ts', import.meta.url)
+const manifest = catalogueManifest(catalogues, path => readFileSync('dist/' + path))
+for (const path of catalogues) assert.ok(!shell.includes(path), path + ' must migrate without precaching')
 const projectEmails = ['contact', 'privacy', 'security']
 const contacts = { privacy: ['privacy'], about: projectEmails, contribute: projectEmails, accessibility: ['contact'] }
 for (const [section, recipients] of Object.entries(contacts)) {
@@ -61,4 +61,5 @@ console.log(paths.size, 'distinct destinations,', bytes, 'gzip bytes in entry Ja
 if (process.env.GITHUB_OUTPUT) {
   const workerHash = createHash('sha256').update(cache).digest('hex')
   appendFileSync(process.env.GITHUB_OUTPUT, `entry=${script}\nworker_hash=${workerHash}\n`)
+  appendFileSync(process.env.GITHUB_OUTPUT, `catalogues=${JSON.stringify(manifest)}\n`)
 }
