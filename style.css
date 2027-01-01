@@ -863,12 +863,6 @@ a:focus-visible { outline: 2px solid #82ceff; outline-offset: 2px; }
   margin-bottom: 7px;
   flex-wrap: wrap;
 }
-/* Keep long lists keyboard-searchable while skipping layout and paint
-   inside distant rows. Remember actual heights after they enter view. */
-#planetControls .planet-control:nth-child(n+21) {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 36px;
-}
 .planet-info { min-height: 32px; }
 .speed-controls { flex: 1; justify-content: flex-end; }
 #planetControls .speed-slider { width: 100%; max-width: 80px; }
@@ -1598,7 +1592,7 @@ body.atlas #mainPanel {
   .deep-actions button { padding: 7px; }
 }
 
-.galaxy-image:not(.loaded) { visibility: hidden; }
+.galaxy-image:not([data-resolution]) { visibility: hidden; }
 .galaxy-image:not(.expanded) { filter: brightness(1.25) saturate(1.1); }
 
 .survey-dots { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -1724,10 +1718,15 @@ body.controls-hidden:not(.awake) #stellarLabels { opacity: 0; }
 .placement a:last-child { margin-bottom: 8px; }
 
 #routeStatus {
-  position: fixed;
-  z-index: 1200;
-  top: calc(4.5rem + env(safe-area-inset-top));
-  right: calc(1rem + env(safe-area-inset-right));
+  position: absolute;
+  z-index: 12;
+  top: calc(66px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 16px);
+  text-align: center;
+  pointer-events: none;
   color: #c1e8ff;
   background: #101d33ed;
   border: 1px solid #466886;
@@ -1735,6 +1734,20 @@ body.controls-hidden:not(.awake) #stellarLabels { opacity: 0; }
   padding: .65rem 1rem;
   font: 14px/1.4 system-ui, sans-serif;
   box-shadow: 0 5px 20px #0006;
+}
+
+#routeStatus button {
+  pointer-events: auto;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  min-height: 40px;
+  cursor: pointer;
+}
+@container sky (max-width: 390px) {
+  #routeStatus { top: 50%; transform: translate(-50%, -50%); }
 }
 
 /* Shared navigation across solar, stellar and survey views. */
@@ -1811,6 +1824,7 @@ body.controls-hidden:not(.awake) #stellarLabels { opacity: 0; }
 .article a { color: #91dbff; overflow-wrap: anywhere; }
 :where(a, button, input, select, summary, [tabindex]):focus-visible { outline: 3px solid #ffd989 !important; outline-offset: 2px; }
 @media (forced-colors: active) {
+  .control-btn { border: 1px solid ButtonText; }
   /* System colors suppress the gradients used for custom slider tracks.
      Restore native sliders, including the platform's thumb and focus ring. */
   .global-speed-control input[type='range'], .speed-slider { appearance: auto; background: none; }
@@ -2014,6 +2028,15 @@ body.low-motion *, body.low-motion *::before, body.low-motion *::after {
 }
 .field-finder strong { display: block; font-size: 18px; color: #fff; }
 .field-finder span { display: block; font-variant-numeric: tabular-nums; }
+.galaxy-image[data-resolution="preview"] + .field-finder {
+  top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%);
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: max-content; max-width: calc(100% - 16px); padding: 6px 10px;
+  border-radius: 10px; background: #071322ed;
+}
+.galaxy-image[data-resolution="preview"] + .field-finder::before,
+.galaxy-image[data-resolution="preview"] + .field-finder :is(strong, strong + span) { display: none; }
+.galaxy-image[data-resolution="preview"] + .field-finder button { margin-top: 0; flex-shrink: 0; }
 .field-finder button {
   pointer-events: auto; margin-top: 10px; padding: 9px 16px; border-radius: 8px;
   border: 1px solid #5b8db8; background: #112943; color: white; cursor: pointer;

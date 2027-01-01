@@ -493,6 +493,7 @@ export function Viewport () {
         <button id="solarOut" onClick={() => actions.solarOut?.()} aria-label="Zoom out toward the Milky Way" title="Zoom out toward the Milky Way"><span aria-hidden="true">−</span></button>
         <button id="solarIn" onClick={() => actions.solarIn?.()} aria-label="Zoom in" title="Zoom in"><span aria-hidden="true">+</span></button>
       </div>
+      <RouteStatus />
       <div id="deepSky" hidden={!map.deep && !map.departing}></div>
       <div id="stellarLabels" hidden={!map.visible}><Slot name="stellarLabels" /></div>
       <AtlasTools />
@@ -507,11 +508,17 @@ export function Viewport () {
   )
 }
 
+function RouteStatus () {
+  const { message, retry } = navigation.use()
+  return <div id="routeStatus" role="status" hidden={!message}>
+    {retry ? <button onClick={retry}>{message}</button> : message}
+  </div>
+}
+
 export function Directory () {
   const nav = navigation.use()
   return (
     <>
-      <button id="routeStatus" role="status" hidden={!nav.message} onClick={() => nav.retry?.()}>{nav.message}</button>
       <dialog id="spaceDirectory" onCancel={e => { e.preventDefault(); actions.closeDirectory?.() }} aria-labelledby="directoryTitle">
         <div className="location-bar">
           <nav id="directoryPath" className="location-path" aria-label="Browse space"><Slot name="directoryPath" /></nav>

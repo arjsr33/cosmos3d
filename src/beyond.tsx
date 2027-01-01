@@ -856,9 +856,15 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
   }
 
 
+  const displayedField = model({ url: '', source: '' })
+  function SurveyCredit () {
+    const { url, source } = displayedField.use()
+    return <a href={url} target="_blank" rel="noopener noreferrer">{source} ↗</a>
+  }
+
   function galaxyPanel () {
     const g = selected
-    const [band, , , , credit, url, description, features] = g.photos[photo]
+    const [band, id, , , credit, url, description, features] = g.photos[photo]
     panel.length = 0
     heading(g.type, g.name, g.alias + ' · ' + ly(g.distance) + ' from the Sun')
     const tabs = groupOf(panel, 'div', 'deep-actions')
@@ -887,7 +893,7 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       const targets = groupOf(panel, 'div', 'deep-actions')
       for (const [title, x, y, z] of features) action(targets, title, () => focusOn(x, y, z))
     }
-    note('Scroll or pinch for detail. Drag to pan. These are color-mapped telescope images seen from Earth.')
+    note('Scroll or pinch for detail. Drag to pan. Telescope images may show a single band in grayscale or combine several bands in color.')
     for (const b of records.filter(o => o.host === g.id)) row(panel, b, b.kind, b.mass ? fmt(b.mass) + ' M☉' : '→')
     const facts = groupOf(panel, 'dl', 'deep-facts')
     fact(facts, 'Galactic longitude', g.l.toFixed(3) + '°')
@@ -907,7 +913,10 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       else link(panel, 'Kourkchi & Tully · Catalogue ↗', Virgo.catalog, 'deep-source')
     } else fact(facts, 'Optical diameter', fmt(g.arcmin) + '′')
     const credits = groupOf(panel, 'div', 'deep-note')
-    link(credits, band + ' ↗', url)
+    if (id.startsWith('https://')) {
+      displayedField.update({ url, source: band })
+      credits.push(<SurveyCredit />)
+    } else link(credits, band + ' ↗', url)
     if (credit !== Virgo.legacy) credits.push(<p>{credit}</p>)
     if (g.region?.sloan) link(credits, 'SDSS · Image credits and licence ↗', 'https://sdss.org/collaboration/image-use-policy/')
     if (credit === Virgo.legacy || credit.startsWith('ESO') || url.includes('esahubble.org')) link(credits, 'CC BY 4.0 · Resized and edge-faded', 'https://creativecommons.org/licenses/by/4.0/')
@@ -1112,7 +1121,9 @@ function createBeyond (routes: Routes, milkyWay: Route, begin: ()=>MapView, labe
       image.dataset.id = id
       const remote = id.startsWith('https://')
       promotions.set(image, loadGalaxy(image, g, remote ? id : base + id + '.webp', () => { dirty = true },
-        remote ? undefined : base + id + '-small.webp'))
+        remote ? undefined : base + id + '-small.webp', field => {
+          if (mode === 'photo' && selected === g && g.photos[photo][1] === id) displayedField.update(field)
+        }))
       graphics.set(g, image)
     }
     if (large) {

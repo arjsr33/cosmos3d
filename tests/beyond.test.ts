@@ -305,3 +305,18 @@ test('the corrected sightlines agree with the CatNoir and nearby-group equatoria
   check(dwarf.ra, dwarf.dec, dwarf.l, dwarf.b)
   check(95.685593, -.3456362, binary.lb[0], binary.lb[1])
 })
+
+test('a direct galaxy visit can interrupt the preparation of Laniakea', () => {
+  const map = routes.create()
+  const web = cosmic.build(survey, sky, virgo, map, () => {})
+  const basin = web.home
+  assert.equal(basin.route.prepareSlice!(), false)
+  assert.equal(Boolean(basin.groups), false)
+  const link = '#/nearby-superclusters/laniakea/centaurus-cluster/ngc-4696'
+  const member = targetAt(map, link)
+  assert.equal(member.raw, 'NGC4696')
+  assert.equal(basin.route.prepareSlice!(), true)
+  assert.equal(basin.groups.length, basin.count)
+  assert.equal(targetAt(map, link), member)
+  assert.ok(web.basins.slice(1).every(b => !b.groups))
+})

@@ -5,6 +5,8 @@ export interface Body {
 export interface RouteOptions {
   id?: string
   open?: (route: Route, animate: boolean, approach?: 'outward') => void
+  // Prepare one batch without activating the destination. True means ready.
+  prepareSlice?: () => boolean
   expand?: (id?: string) => void
   body?: Body
   host?: Body

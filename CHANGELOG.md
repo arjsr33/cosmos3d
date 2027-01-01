@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1 · 1 January 2027
+
+- Prepare the next catalogue as you explore, reuse unchanged catalogue files after updates and keep the loading message clear of the sky controls.
+- Try another archive automatically when a galaxy image is slow or unavailable. Show the survey and band, keep previews visible during full-size retries and recover from cached errors.
+- Reduce per-frame overhead with large moon lists while retaining all moons, guides, picking and individual speeds.
+- Improve Pause and Reset boundaries in high-contrast mode and clarify how site performance is measured.
+- Update a dependency used by the publishing tools.
+
 ## 1.1.0 · 1 January 2027
 
 - Added time-dependent tracks for 462 moons, corrected Saturn moon orbits and clarified which positions rely on assumptions or limited observation arcs.

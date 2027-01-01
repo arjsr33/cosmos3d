@@ -34,9 +34,9 @@ const CosmicWeb = (() => {
       const name = short + ' Supercluster'
       const basin = { web: true, collection: true, name, short, color, anchor, framing, index: i + 1,
         position: attractor(anchor, sky), get count () { return data.nests[i].length } } as unknown as AtlasNode
-      function expand () {
-        if (basin.groups) return
-        basin.groups = data.nests[i].map(([nest, title, l, b, dist, rows]) => {
+      function * indexGroups () {
+        const groups: AtlasNode[] = []
+        for (const [nest, title, l, b, dist, rows] of data.nests[i]) {
           const name = title || virgo.displayName(rows[0][1], rows[0][0]) + ' Group'
           const distance = dist * unit
           const region = { collection: true, name, short: name.replace(/ Group$/, ''), distance, l, b, basin, nest, members: rows,
@@ -54,10 +54,16 @@ const CosmicWeb = (() => {
           }
           region.route = routes.add(basin.route, name, { open, target: region, expand: load })
           if (rows.some(r => r[8])) load()
-          return region
-        })
+          groups.push(region)
+          if (groups.length % 128 === 0) yield
+        }
+        basin.groups = groups
       }
-      basin.route = routes.add(web.route, name, { id: short, open, target: basin, expand })
+      const index = indexGroups()
+      function expand () {
+        if (!basin.groups) while (!index.next().done) { /* Direct visit. */ }
+      }
+      basin.route = routes.add(web.route, name, { id: short, open, target: basin, expand, prepareSlice: () => !!index.next().done })
       return basin
     })
     web.home = web.basins[0]
@@ -127,15 +133,18 @@ function createFlowMap (web: AtlasNode, data: FlowData, atlas: Atlas, cosmos: {o
     }
     return { add, finish }
   }
-  function initialize () {
+  function * initialize () {
     const dots = buffer(false), paths = buffer(true)
     const { field } = data
     for (let n = 0; n < field.length; n += 3) {
+      if (n && n % 1536 === 0) yield
       dots.add(point([field[n], field[n + 1], field[n + 2]], unit / 10).toArray(), 0, .37)
     }
     for (const basin of web.basins) {
-      basin.route.expand?.()
+      while (!basin.route.prepareSlice!()) yield
+      let count = 0
       for (const g of basin.groups) {
+        if (++count % 128 === 0) yield
         g.point = new THREE.Vector3(...g.position)
         for (const row of g.members) {
           dots.add(Stellar.position(row[4], row[5], g.distance), basin.index,
@@ -145,6 +154,7 @@ function createFlowMap (web: AtlasNode, data: FlowData, atlas: Atlas, cosmos: {o
       for (const path of data.paths[basin.index - 1]) {
         let prev
         for (let n = 0; n < path.length; n += 3) {
+          if (++count % 512 === 0) yield
           const next = point([path[n], path[n + 1], path[n + 2]], unit / 10).toArray()
           if (prev) {
             paths.add(prev, basin.index, .06 + .12 * (n - 3) / path.length)
@@ -157,8 +167,12 @@ function createFlowMap (web: AtlasNode, data: FlowData, atlas: Atlas, cosmos: {o
     traces = paths.finish()
     dots.finish()
   }
+  // Build both buffers once, preserving the same vertex and route order
+  // whether the user moves on immediately or lingers in Virgo.
+  const geometry = initialize()
+  web.route.prepareSlice = () => !!geometry.next().done
   function draw (renderer: THREE.WebGLRenderer, lens: THREE.PerspectiveCamera, camera: View, flows: boolean) {
-    if (!traces) initialize()
+    if (!traces) while (!geometry.next().done) { /* Direct visit. */ }
     traces.visible = flows
     uniforms.alpha.value = (camera.web ?? 0)
     uniforms.focus.value = camera.basin || 0

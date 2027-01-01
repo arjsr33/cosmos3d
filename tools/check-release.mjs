@@ -16,6 +16,11 @@ assert.doesNotMatch(html, /<meta\b[^>]*\bname=["']build-commit["']/i)
 const cache = read('space-cache.js')
 const shell = JSON.parse(cache.match(/^const shell = (.+)$/m)[1])
 for (const file of shell) assert.ok(read(file).length > 0, file)
+const catalogues = JSON.parse(cache.match(/^const catalogues = (.+)$/m)[1])
+for (const name of ['black-holes', 'exoplanets', 'stellar-surveys', 'virgo-catalog', 'cosmic-catalog', 'survey-catalog', 'index']) {
+  const path = 'assets/' + assets.find(file => file.startsWith(name + '-') && file.endsWith('.json'))
+  assert.ok(catalogues.includes(path) && !shell.includes(path), name + ' must migrate by fingerprint without precaching')
+}
 const projectEmails = ['contact', 'privacy', 'security']
 const contacts = { privacy: ['privacy'], about: projectEmails, contribute: projectEmails, accessibility: ['contact'] }
 for (const [section, recipients] of Object.entries(contacts)) {
@@ -36,7 +41,7 @@ const paths = new Set()
 const names = new Set()
 for (const shard of ['nearby', 'deep']) {
   const file = 'assets/' + assets.find(f => f.startsWith(shard + '-') && f.endsWith('.json'))
-  assert.ok(!shell.includes(file) && !html.includes(file), 'Search data must load on demand')
+  assert.ok(!shell.includes(file) && !catalogues.includes(file) && !html.includes(file), 'Search data must load on demand')
   const data = read(file)
   assert.ok(gzipSync(data).length < 2500000, 'Review search transfer size')
   for (const [name, kind, href] of JSON.parse(data)) {

@@ -4,6 +4,7 @@
 // path as several sites can share one origin.
 declare const revision: string
 declare const shell: string[]
+declare const catalogues: string[]
 const worker = self as unknown as ServiceWorkerGlobalScope
 const scope = worker.registration.scope
 const prefix = 'cosmos3d:' + scope + ':'
@@ -22,12 +23,29 @@ worker.addEventListener('install', event => {
 
 worker.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    await worker.clients.claim()
     try {
-      for (const name of await caches.keys()) {
-        if ((name.startsWith(prefix) || name.startsWith('3dspace:' + scope + ':')) && name !== store) await caches.delete(name)
+      const previous = (await caches.keys()).filter(name => name !== store &&
+        (name.startsWith(prefix) || name.startsWith('3dspace:' + scope + ':')))
+      if (previous.length) {
+        const current = await caches.open(store)
+        // Activation can see the final contents of the outgoing worker. Never
+        // download missing catalogues, copy unversioned files or cross site scopes.
+        const old = await Promise.all(previous.reverse().map(name => caches.open(name)))
+        await Promise.allSettled(catalogues.map(async path => {
+          const url = new URL(path, scope).href
+          for (const cache of old) {
+            const response = await cache.match(url, { ignoreVary: true })
+            if (response?.url === url && response.status === 200 && response.type === 'basic' &&
+                !/no-store/i.test(response.headers.get('cache-control') || '')) {
+              await current.put(url, response)
+              return
+            }
+          }
+        }))
+        await Promise.allSettled(previous.map(name => caches.delete(name)))
       }
-    } catch { /* Browser storage may be disabled. */ }
+    } catch { /* Cache migration is optional even if storage is unavailable. */ }
+    await worker.clients.claim()
   })())
 })
 

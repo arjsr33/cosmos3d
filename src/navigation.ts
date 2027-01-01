@@ -1,3 +1,4 @@
+import { canWarm, nextCatalogue, type Connection } from './catalogue-hints.ts'
 import { sectionFor, sections } from './pages.tsx'
 import { actions, navigation } from './view.ts'
 import { SpaceRoutes, type Route, type Routes } from './routes.ts'
@@ -15,6 +16,58 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
   let timer: number
   let version = 0
   let showingSection = false
+  let pendingOut: string | undefined
+
+  async function warm (hash: string) {
+    const connection = (navigator as Navigator & { connection?: Connection }).connection
+    if (!document.hidden && navigator.onLine && canWarm(connection)) {
+      // A failed hint is silent. The normal navigation path can retry it.
+      try {
+        await prepare(hash)
+        return true
+      } catch { /* Retry on demand. */ }
+    }
+    return false
+  }
+
+  function warmNext (route: Route) {
+    const next = nextCatalogue(route.href, home.href, home.parent!.href)
+    if (!next) return
+    const request = version
+    const active = () => version === request && route === current && !showingSection && !document.hidden
+    const schedule = (job: () => void) => requestAnimationFrame(() => {
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(job, { timeout: 350 })
+      else setTimeout(job, 32)
+    })
+    const run = async () => {
+      if (!active() || !await warm(next) || !active()) return
+      const step = routes.resolve(next)?.prepareSlice
+      if (!step) return
+      // Prepare the map incrementally. Visiting it early completes the same
+      // work synchronously, without waiting on the next idle callback.
+      const slice = () => {
+        if (!active()) return
+        const stop = performance.now() + 3
+        do {
+          if (step()) return
+        } while (performance.now() < stop)
+        schedule(slice)
+      }
+      schedule(slice)
+    }
+    // On a first visit let the worker cache the initial reads. An explicit
+    // gesture never waits for installation or idle time.
+    const sw = import.meta.env.PROD && navigator.serviceWorker
+    if (sw && !sw.controller) {
+      const resume = () => {
+        clearTimeout(timeout)
+        sw.removeEventListener('controllerchange', resume)
+        schedule(run)
+      }
+      const timeout = window.setTimeout(resume, 600)
+      sw.addEventListener('controllerchange', resume)
+    } else schedule(run)
+  }
 
   function display (route: Route | null, animate: boolean, approach?: 'outward') {
     current = route
@@ -48,6 +101,10 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
   }
 
   async function visit (hash: string, animate: boolean, push: boolean, approach?: 'outward') {
+    // Wheel momentum can hit the boundary many times during one download.
+    // Preserve the original deadline and commit the transition only once.
+    if (approach && pendingOut === hash) return
+    pendingOut = undefined
     const request = ++version
     navigation.update({ message: '', retry: null })
     const section = sectionFor(hash)
@@ -59,7 +116,10 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
     }
     const loading = prepare(hash)
     if (loading) {
-      navigation.update({ message: 'Loading catalogue…' })
+      if (approach) pendingOut = hash
+      const delay = window.setTimeout(() => {
+        if (version === request) navigation.update({ message: 'Loading catalogue…' })
+      }, 200)
       try {
         await loading
       } catch (error) {
@@ -68,6 +128,9 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
         navigation.update({ message: 'Catalogue unavailable · Retry', retry: () => visit(hash, animate, push, approach) })
         if (!lastView) display(home, false)
         return
+      } finally {
+        clearTimeout(delay)
+        if (version === request) pendingOut = undefined
       }
       if (version !== request) return
       navigation.update({ message: '', retry: null })
@@ -79,6 +142,7 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
     }
     if (route !== current || push || showingSection) display(route, animate, approach)
     showingSection = false
+    if (route?.open) warmNext(route)
   }
   const go = (route: Route, animate = true) => visit(route.href, animate, true)
   const restore = () => visit(!location.hash || location.hash === '#/' ? home.href : location.hash, false, false)
@@ -111,5 +175,5 @@ export function createNavigation (routes: Routes, home: Route, prepare: Prepare)
   // A link opens the complete overview. Optical zoom enters the parent
   // near the previous subject, even if the catalogue had to load first.
   const zoomOut = (route: Route) => visit(route.href, true, true, 'outward')
-  return { go, zoomOut, start }
+  return { go, zoomOut, start, warm }
 }

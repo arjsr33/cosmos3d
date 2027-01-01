@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { createRequire } from 'node:module'
@@ -124,12 +125,76 @@ async function checkLargeLists (page) {
   console.log('Large list switches kept 20-row batches and preserved moon speeds')
 }
 
+async function checkCatalogueCache (browser, url) {
+  const page = await browser.newPage()
+  try {
+    // Seed the preceding release using real, same-origin responses. Only
+    // fingerprints still present in this build should survive activation.
+    await page.goto(url + 'cosmos.svg')
+    const names = JSON.parse(readFileSync('dist/space-cache.js', 'utf8').match(/^const catalogues = (.+)$/m)[1])
+    const previous = 'cosmos3d:' + url + ':previous'
+    await page.evaluate(async ({ names, previous, url }) => {
+      const cache = await caches.open(previous)
+      await cache.addAll(names.map(name => url + name))
+      await cache.put(url + 'assets/obsolete-A1234567.json', new Response('{}'))
+      await caches.open('cosmos3d:' + url + 'sibling/:previous')
+    }, { names, previous, url })
+    await page.goto(url + '?mode=text')
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    const kept = await page.evaluate(async url => {
+      const keys = await caches.keys()
+      const cache = await caches.open(keys.find(k => k.startsWith('cosmos3d:' + url + ':')))
+      return { keys, json: (await cache.keys()).map(r => r.url.slice(url.length)).filter(n => n.endsWith('.json')) }
+    }, url)
+    assert.ok(!kept.keys.includes(previous))
+    assert.deepEqual(kept.json.sort(), names.sort())
+    assert.ok(kept.keys.includes('cosmos3d:' + url + 'sibling/:previous'))
+    console.log('Cache upgrade preserved only current catalogue fingerprints and respected site scope')
+  } finally { await page.close() }
+}
+
+async function checkSlowCatalogue (browser, url) {
+  const page = await browser.newPage({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1366, height: 768 } })
+  page.setDefaultTimeout(60000)
+  let release
+  const stalled = new Promise(resolve => { release = resolve })
+  let requests = 0
+  try {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }))
+    await page.route('**/assets/black-holes-*.json', async route => {
+      if (++requests === 1) {
+        await stalled
+        await route.fulfill({ status: 503, body: 'Offline' })
+      } else await route.continue()
+    })
+    await page.goto(url)
+    await page.locator('#loadingScreen').waitFor({ state: 'hidden' })
+    assert.equal(requests, 0)
+    const status = page.locator('#routeStatus')
+    await page.evaluate(() => { location.hash = '#/milky-way' })
+    await status.filter({ hasText: 'Loading catalogue…' }).waitFor()
+    assert.ok(await status.evaluate(element => {
+      const a = element.getBoundingClientRect()
+      const b = document.getElementById('stats').getBoundingClientRect()
+      return a.right <= b.left || a.bottom <= b.top || a.left >= b.right || a.top >= b.bottom
+    }))
+    release()
+    await status.getByRole('button', { name: /Retry/ }).click()
+    await page.waitForFunction(() => document.title.startsWith('Milky Way'))
+    await status.waitFor({ state: 'hidden' })
+    assert.equal(requests, 2)
+    console.log('Data saving, slow catalogue layout and failed navigation retry passed')
+  } finally { release(); await page.close() }
+}
+
 const require = createRequire(import.meta.url)
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const url = server.resolvedUrls.local[0]
 let browser
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--enable-unsafe-swiftshader'] })
+  await checkCatalogueCache(browser, url)
+  await checkSlowCatalogue(browser, url)
   await checkColdSearch(browser, url)
   const page = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce', hasTouch: true })
   const errors = []
@@ -322,22 +387,65 @@ try {
   assert.equal(await page.evaluate(() => document.querySelector('#spaceCanvas').getContext('webgl2').getError()), 0)
   console.log('Direct Titan link, deferred moon labels and return to Saturn passed')
   await checkLargeLists(page)
-  // Exercise a real unbundled field without depending on survey availability.
-  const field = 'https://skyserver.sdss.org/**'
-  let attempts = 0
-  await page.route(field, route => ++attempts === 1
-    ? route.abort()
-    : route.fulfill({ path: 'textures/galaxies/s21394.webp', contentType: 'image/webp' }))
+  // Simulate a complete outage, then recover on a fresh request. The
+  // bundled test image is a stand-in only inside this intercepted test.
+  const field = /^https:\/\/(?:skyserver\.sdss\.org|alasky(?:bis)?\.cds\.unistra\.fr|irsa\.ipac\.caltech\.edu)\//
+  const requests = []
+  const fixture = { path: 'textures/galaxies/s21394.webp', contentType: 'image/webp' }
+  await page.route(field, route => {
+    requests.push(new URL(route.request().url()))
+    return requests.length <= 4 ? route.abort() : route.fulfill(fixture)
+  })
   await page.goto(url + '#/cosmic-web/scl-61/group-914/galaxy-19628')
   const finder = page.locator('.field-finder')
   await finder.getByRole('button', { name: 'Retry image' }).waitFor()
   assert.match(await finder.textContent(), /Galaxy 19628.*202.7959.*-1.7273/)
   await finder.getByRole('button').click()
+  await finder.getByRole('button', { name: 'Retry image' }).click()
   await page.locator('.galaxy-image.expanded.loaded[alt="Galaxy 19628"]').waitFor()
   assert.equal(await finder.count(), 0)
-  assert.equal(attempts, 2)
+  assert.equal(requests[0].hostname, 'alasky.cds.unistra.fr')
+  assert.equal(requests[1].hostname, 'skyserver.sdss.org')
+  assert.equal(new Set(requests.map(request => request.href)).size, 5)
   await page.unroute(field)
-  console.log('Survey outage, catalogue position and successful retry passed')
+  // The user should see the matching field without pressing Retry when
+  // one service is down. The credit must follow the displayed image.
+  await page.route(field, route => new URL(route.request().url()).hostname === 'alasky.cds.unistra.fr'
+    ? route.abort() : route.fulfill(fixture))
+  await page.goto(url + '#/cosmic-web/scl-24/group-60539/galaxy-433912')
+  await page.locator('.galaxy-image.expanded.loaded[alt="Galaxy 433912"]').waitFor()
+  await page.getByRole('link', { name: /Optical via SkyServer/ }).waitFor({ state: 'attached' })
+  await page.goto(url + '#/nearby-superclusters/laniakea/pgc-26624-group/ngc-2891')
+  await page.locator('.galaxy-image.expanded.loaded[alt="NGC 2891"]').waitFor()
+  await page.getByRole('link', { name: /J band via NASA/ }).waitFor({ state: 'attached' })
+  await page.getByText(/single band in grayscale/).waitFor({ state: 'attached' })
+  assert.equal(await finder.count(), 0)
+  await page.unroute(field)
+  console.log('Sloan and 2MASS automatic fallback, attribution and failed image retry passed')
+  // Leave a genuine preview on screen while a bundled full image fails.
+  // The retry must promote that same field without a navigation.
+  const galaxy = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
+  try {
+    await galaxy.route('**/textures/galaxies/m31.webp', route => route.fulfill({ status: 503 }), { times: 1 })
+    await galaxy.goto(url + '#/local-group/andromeda')
+    const target = '.galaxy-image.expanded[alt="Andromeda"]'
+    const dimensions = img => [img.naturalWidth, img.naturalHeight]
+    const previewImage = galaxy.locator(target + '[data-resolution="preview"]:not(.loaded)')
+    await previewImage.waitFor()
+    assert.deepEqual(await previewImage.evaluate(dimensions), [320, 320])
+    await galaxy.locator('.field-finder button').waitFor()
+    for (const [width, height] of [[320, 568], [520, 320]]) {
+      await galaxy.setViewportSize({ width, height })
+      await galaxy.waitForFunction(() => document.querySelector('.field-finder').getBoundingClientRect().top >
+        document.querySelector('#toggleControls').getBoundingClientRect().bottom)
+    }
+    await galaxy.getByRole('button', { name: 'Retry image' }).click()
+    const fullImage = galaxy.locator(target + '.loaded[data-resolution="full"]')
+    await fullImage.waitFor()
+    assert.deepEqual(await fullImage.evaluate(dimensions), [3840, 3840])
+    assert.equal(await galaxy.locator('.field-finder').count(), 0)
+    console.log('Andromeda preview retained, full-resolution retry and promotion passed')
+  } finally { await galaxy.close() }
   // The center pin is a separate canvas layer. Verify that the full quasar
   // point cloud is actually drawn after both display switches were disabled.
   await page.evaluate(() => {

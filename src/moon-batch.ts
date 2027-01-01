@@ -43,14 +43,11 @@ export class MoonBatch {
   private readonly guides: THREE.Line<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
   private readonly poses: THREE.InstancedBufferAttribute
   private readonly ellipses: THREE.InstancedBufferAttribute
-  private readonly axes: { rotation: THREE.Quaternion, scale: THREE.Vector3 }[]
-  private resetPoses = true
   private enabled = false
   dirty = true
 
   constructor (bodies: SolarBody[]) {
     this.bodies = bodies
-    this.axes = bodies.map(() => ({ rotation: new THREE.Quaternion(), scale: new THREE.Vector3() }))
     const { mesh, path } = bodies[0]
     const surfaces = instances(mesh.geometry, bodies.length)
     this.poses = surfaces.transforms
@@ -98,7 +95,6 @@ export class MoonBatch {
     if (!enabled) this.guides.visible = false
     if (enabled === this.enabled) return
     this.enabled = enabled
-    this.resetPoses = true
     const group = this.globes.parent!
     for (const { mesh, path } of this.bodies) {
       if (enabled) {
@@ -122,25 +118,10 @@ export class MoonBatch {
     let n = 0
     for (let i = 0; i < this.bodies.length; i++) {
       const { mesh, path } = this.bodies[i]
-      // Unmeasured spins keep a fixed orientation. Translation alone changes
-      // in that case. Keep the double-precision picking matrix in sync too.
-      const { rotation, scale } = this.axes[i]
-      const offset = i * 16
-      if (this.resetPoses || !rotation.equals(mesh.quaternion) || !scale.equals(mesh.scale)) {
-        mesh.updateMatrix()
-        this.poses.set(mesh.matrix.elements, offset)
-        rotation.copy(mesh.quaternion)
-        scale.copy(mesh.scale)
-      } else {
-        mesh.matrix.setPosition(mesh.position)
-        const poses = this.poses.array
-        poses[offset + 12] = mesh.position.x
-        poses[offset + 13] = mesh.position.y
-        poses[offset + 14] = mesh.position.z
-      }
+      mesh.updateMatrix()
+      this.poses.set(mesh.matrix.elements, i * 16)
       if (path.visible) this.ellipses.set(path.matrix.elements, n++ * 16)
     }
-    this.resetPoses = false
     this.poses.needsUpdate = true
     this.guides.visible = n > 0
     this.guides.geometry.instanceCount = n

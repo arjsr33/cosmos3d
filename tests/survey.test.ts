@@ -89,3 +89,16 @@ test('Sloan point buffer preserves filament boundaries and all galaxy coordinate
     assert.ok(item.distance > item.radius * unit)
   }
 })
+
+test('a deep link completes the partially prepared Sloan index without duplicating routes', () => {
+  const { map, world } = catalogue()
+  assert.equal(world.route.prepareSlice!(), false)
+  assert.equal(world.clusters, undefined)
+  const link = '#/cosmic-web/scl-61/group-914/galaxy-21394'
+  const item = targetAt(map, link)
+  assert.equal(item.ra, 202.79512)
+  assert.equal(world.route.prepareSlice!(), true)
+  assert.equal(targetAt(map, link), item)
+  assert.equal(world.filaments.length, data.filaments.length)
+  assert.equal(world.pointCount, 275599)
+})

@@ -93,9 +93,14 @@ export default defineConfig(async (): Promise<UserConfig> => {
         const shell = ['index.html', 'manifest.webmanifest', 'cosmos.svg', 'cosmos-192.png', 'cosmos-512.png',
           ...Object.keys(bundle).filter(f => /\.(js|css|woff2)$/.test(f))]
         digest.update(JSON.stringify(shell)).update(process.env.GITHUB_SHA || 'local')
+        // Migrate only immutable catalogue URLs actually referenced by this build.
+        // Include the Sloan tile directory. Search shards have their own IndexedDB cache.
+        const catalogues = Object.keys(bundle).filter(file =>
+          /^assets\/(?!nearby-|deep-).+-[\w-]+\.json$/.test(file)).sort()
         const filename = 'tools/cache-worker.ts'
         const { code } = await transformWithOxc(await readFile(filename, 'utf8'), filename)
-        await writeFile(dir + '/space-cache.js', 'const revision = "' + digest.digest('hex') + '"\nconst shell = ' + JSON.stringify(shell) + '\n' + code)
+        await writeFile(dir + '/space-cache.js', 'const revision = "' + digest.digest('hex') + '"\nconst shell = ' + JSON.stringify(shell) +
+          '\nconst catalogues = ' + JSON.stringify(catalogues) + '\n' + code)
       }
     }]
   }

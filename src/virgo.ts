@@ -11,7 +11,7 @@ const Virgo = (() => {
   const mpc = 3261563.78
   const catalog = 'https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=J/ApJ/843/16'
   const legacy = 'Legacy Surveys / D. Lang (Perimeter Institute)'
-  const mass = '2MASS / University of Massachusetts and IPAC/Caltech · NASA and NSF · HiPS via CDS'
+  const mass = '2MASS / University of Massachusetts and IPAC/Caltech · NASA and NSF'
   const nicknames: Record<string, string> = {
     NGC3031: 'Bode’s Galaxy', NGC3034: 'Cigar Galaxy', NGC5194: 'Whirlpool Galaxy',
     NGC5195: 'Whirlpool companion', NGC5457: 'Pinwheel Galaxy', NGC5128: 'Centaurus A',

@@ -78,26 +78,32 @@ const Sloan = (() => {
       entries.set(key, target)
       return target
     }
-    function expand (id?: string) {
-      if (!world.clusters) {
-        previews = new Set(data.previews)
-        world.galaxyCount = data.galaxies
-        world.clusters = data.clusters.map(([n, x, y, z, count, diameter, edge, rows]) =>
-          feature('scl', n, x, y, z, { count, diameter, edge, rows }))
-        world.voids = data.voids.map(([n, x, y, z, radius, edge, effective]) =>
-          feature('void', n, x, y, z, { radius, edge, effective }))
-        let offset = 0
-        world.filaments = data.filaments.map(([x, y, z, points, length, count], i) => {
-          const item = feature('filament', i + 1, x, y, z, { offset, points, length, count })
-          offset += points
-          return item
-        })
-        world.pointCount = offset
+    function * indexFeatures () {
+      const clusters: AtlasNode[] = [], voids: AtlasNode[] = [], filaments: AtlasNode[] = []
+      previews = new Set(data.previews)
+      for (const [n, x, y, z, count, diameter, edge, rows] of data.clusters) {
+        clusters.push(feature('scl', n, x, y, z, { count, diameter, edge, rows }))
+        if (clusters.length % 128 === 0) yield
       }
+      for (const [n, x, y, z, radius, edge, effective] of data.voids) {
+        voids.push(feature('void', n, x, y, z, { radius, edge, effective }))
+        if (voids.length % 128 === 0) yield
+      }
+      let offset = 0
+      for (const [x, y, z, points, length, count] of data.filaments) {
+        filaments.push(feature('filament', filaments.length + 1, x, y, z, { offset, points, length, count }))
+        offset += points
+        if (filaments.length % 128 === 0) yield
+      }
+      Object.assign(world, { clusters, voids, filaments, pointCount: offset, galaxyCount: data.galaxies })
+    }
+    const index = indexFeatures()
+    function expand (id?: string) {
+      if (!world.clusters) while (!index.next().done) { /* Finish a partial index for direct links. */ }
       // Materialize only the routes visited, including direct URL loads.
       if (id) return entries.get(id)?.route
     }
-    world.route = routes.add(routes.root, world.name, { open, target: world, expand })
+    world.route = routes.add(routes.root, world.name, { open, target: world, expand, prepareSlice: () => !!index.next().done })
     return world
   }
   return { build, colors }

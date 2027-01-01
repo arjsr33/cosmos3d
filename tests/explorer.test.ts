@@ -18,6 +18,8 @@ test('project pages share the educational mission and privacy directs requests o
     assert.match(page, /3D model of the observable universe/)
   }
   assert.match(privacy, /Clear recent/)
+  assert.match(privacy, /cookieless analytics/)
+  assert.match(privacy, /aggregate reports/)
   assert.deepEqual(Array.from(privacy.matchAll(/href="([^"]+)"/g), m => m[1]), ['mailto:privacy@cosmos3d.org'])
 })
 

@@ -52,12 +52,13 @@ function About () {
 
 function Privacy () {
   return <>
-    <p>Effective 27 December 2026</p>
+    <p>Effective 1 January 2027</p>
     <p>{mission}</p>
     <h3>When you explore</h3>
     <p>You can explore without an account. Searches run on your device. Cosmos3D does not ask for your location, sell your information, show ads or use tracking cookies.</p>
-    <p>To load and protect the site, service providers receive your IP address, browser details, the files you request and the time of each request. They may keep security logs or use security cookies. We may also measure visits, loading times and how quickly the site responds.</p>
-    <p>Some galaxy views load images from external archives. Those archives receive your IP address and the coordinates of the part of the sky you’re viewing. Service providers may process data in other countries.</p>
+    <p>To load and protect the site, service providers receive your IP address, browser details, the files you request and the time of each request. They may keep security logs or use security cookies.</p>
+    <p>On cosmos3d.org and www.cosmos3d.org, we use cookieless analytics to count visits and measure loading times and responsiveness. These measurements include the page address, browser and device information. We use aggregate reports to improve performance.</p>
+    <p>Some galaxy views load images from external archives. If a request is slow or fails, the site may try a second archive. Each archive contacted receives your IP address and the requested sky coordinates and may use session cookies. Service providers may process data in other countries.</p>
     <h3>What your browser saves</h3>
     <p>Your browser saves graphics preferences, up to six recent destinations, search catalogues and files for offline use. Choose <strong>Clear recent</strong> in search to remove your recent destinations. Clear site data in your browser to remove everything stored by the site on that device.</p>
     <h3>Contact and privacy requests</h3>

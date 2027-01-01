@@ -263,9 +263,9 @@ function showTextCatalogue () {
 
 function hideLoadingScreen () {
   loading.update({ fading: true })
+  registerCache()
   setTimeout(() => {
     loading.update({ done: true })
-    registerCache()
   }, reducedMotion.matches ? 0 : 180)
 }
 
@@ -1196,11 +1196,11 @@ function zoomBy (factor: number) {
     const min = byId('orbitScale').value === 'au' ? 0.6 : 4
     const next = start / factor
     const limit = byId('orbitScale').value === 'au' ? 222 : 120
-    if (!systemHost && !voyage && factor < 1 && next > limit * .74) {
-      prepareRoute(solarRoutes.system.parent!.href)?.catch(() => {})
-    }
-    if (!systemHost && factor < 1 && next > limit) {
-      return spaceNav.zoomOut(solarRoutes.system.parent!)
+    if (!systemHost && factor < 1) {
+      const galaxy = solarRoutes.system.parent!
+      if (next > limit) return spaceNav.zoomOut(galaxy)
+      // Don't wait for an idle frame when the user is already heading out.
+      if (!voyage) spaceNav.warm(galaxy.href)
     }
     // Carry the approach into inspection when the host fills the frame.
     if (systemHost && !flight && factor > 1 && next < systemHost.radius * 2.05) {
