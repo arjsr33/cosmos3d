@@ -1,4 +1,4 @@
-import { starIndex } from './star-index.ts'
+import type { stellarField } from './stellar-field.ts'
 import { dustPositions } from './galactic-dust.ts'
 import { fillDust } from './fill-dust.ts'
 import type { AtlasNode, PlacedLabel, View, Sky } from './atlas.ts'
@@ -12,7 +12,8 @@ type Overlay = View & {
 }
 
 // A face-on map plus a volume of stars colored by the underlying spiral arms.
-function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixelRatio: number, core: AtlasNode) {
+function createGalacticMap (catalogue: ReturnType<typeof stellarField>, sky: Sky, pixelRatio: number, core: AtlasNode) {
+  const { home, stars, positions, colors, projectVisible, systemsNear } = catalogue.finish()
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(48, 1, .01, 500000)
   const center = new THREE.Vector3()
@@ -100,20 +101,9 @@ function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixel
   dust.renderOrder = 2
   scene.add(dust)
 
-  const stars = [home, ...hosts]
   const geometry = new THREE.BufferGeometry()
-  const positions = [], colors = []
-  const featured = ['Proxima Cen', 'TRAPPIST-1', "Barnard's star", 'TOI-700', 'K2-18', '55 Cnc',
-    'eps Eri', 'Kepler-186', 'KOI-351', 'Kepler-917', 'Gaia23braL', 'CoRoT-31', 'OGLE-2008-BLG-092L']
-  for (const star of stars) {
-    positions.push(...star.position)
-    colors.push(...new THREE.Color(star.color).toArray())
-    star.point = new THREE.Vector3(...star.position)
-    star.favorite = featured.includes(star.id)
-  }
-  const projectVisible = starIndex(stars)
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
   const brightness = { value: 1 }
   const pins = new THREE.Points(geometry, new THREE.ShaderMaterial({
     vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -269,8 +259,7 @@ function createGalacticMap (home: AtlasNode, hosts: AtlasNode[], sky: Sky, pixel
   // for labels. The minimum is a framing choice in light-years, not a
   // claim that the catalogue is complete inside that distance.
   function neighborhood (origin: AtlasNode) {
-    const systems = hosts.filter(host => host !== origin)
-    systems.sort((a, b) => origin.point.distanceToSquared(a.point) - origin.point.distanceToSquared(b.point))
+    const systems = systemsNear(origin)
     const count = Math.min(systems.length, origin.blackHole ? 3 : 8)
     const span = THREE.MathUtils.clamp(2.6 * (systems[count - 1]?.point.distanceTo(origin.point) ?? 0), 32, 38000)
     return { origin, systems, span }

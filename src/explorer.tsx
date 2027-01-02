@@ -189,10 +189,18 @@ function CatalogueRows ({ rows }: { rows: ReactNode[] }) {
   const [limit, setLimit] = useState(chunk)
   useEffect(() => {
     if (limit >= rows.length) return
-    const frame = requestAnimationFrame(() => {
-      startTransition(() => setLimit(limit + chunk))
-    })
-    return () => cancelAnimationFrame(frame)
+    // Slow software WebGL can leave seconds between frames. Keep the fallback
+    // until React commits. Both callbacks target the same batch, never two.
+    const next = limit + chunk
+    const frame = requestAnimationFrame(() => startTransition(() => setLimit(next)))
+    const fallback = window.setTimeout(() => {
+      cancelAnimationFrame(frame)
+      setLimit(next)
+    }, 100)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(fallback)
+    }
   }, [limit, rows.length])
   return rows.slice(0, limit)
 }
@@ -510,6 +518,23 @@ export function Viewport () {
 
 function RouteStatus () {
   const { message, retry } = navigation.use()
+  const lost = loading.useKey('graphicsLost')
+  const [help, setHelp] = useState(false)
+  useEffect(() => {
+    if (!lost) return
+    const timer = window.setTimeout(() => setHelp(true), 4000)
+    return () => {
+      clearTimeout(timer)
+      setHelp(false)
+    }
+  }, [lost])
+  if (lost) return <div id="routeStatus" role="status">
+    Restoring the 3D view…
+    {help && <div className="graphics-recovery">
+      <button onClick={() => location.reload()}>Reload 3D view</button>
+      <a href={'?mode=text' + location.hash}>Text catalogue</a>
+    </div>}
+  </div>
   return <div id="routeStatus" role="status" hidden={!message}>
     {retry ? <button onClick={retry}>{message}</button> : message}
   </div>

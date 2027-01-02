@@ -1736,7 +1736,21 @@ body.controls-hidden:not(.awake) #stellarLabels { opacity: 0; }
   box-shadow: 0 5px 20px #0006;
 }
 
-#routeStatus button {
+.graphics-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .5rem;
+  margin-top: .5rem;
+}
+
+#routeStatus .graphics-recovery a {
+  display: inline-flex;
+  align-items: center;
+  padding: .25rem .5rem;
+}
+
+#routeStatus button, #routeStatus .graphics-recovery a {
   pointer-events: auto;
   font: inherit;
   color: inherit;

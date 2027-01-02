@@ -30,7 +30,7 @@ export function model<T extends object> (initial: T) {
 
 export const belts = model({ showAsteroidBelt: true, showTrojans: true, showKuiperBelt: true })
 export const status = model({ fps: 60, date: '', elapsed: '00:00:00' })
-export const loading = model({ error: '', fading: false, done: false })
+export const loading = model({ error: '', fading: false, done: false, graphicsLost: false })
 export const toolbar = model({
   paused: false, camera: 'default' as string | null, global: 1, moonSpeed: 1, moonSpin: 1,
   info: 'Select a planet for a close-up, then drag to rotate it.' as ReactNode

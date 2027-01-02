@@ -109,7 +109,6 @@ export class SurfaceUploads {
   }
 
   restore () {
-    surfaces.trim(Infinity)
     // A restored context has none of the previously submitted rows.
     for (const job of this.queue) job.row = 0
   }

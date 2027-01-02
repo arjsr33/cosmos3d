@@ -17,7 +17,7 @@ import { byId } from './dom.ts'
 import * as THREE from 'three'
 import { Solar } from './solar.ts'
 import { Placement } from './placement.ts'
-import { uploads } from './surface-textures.ts'
+import { surfaces, uploads } from './surface-textures.ts'
 import { Surfaces } from './surfaces.ts'
 import { createDebris, createCometTail } from './debris.ts'
 import { SpaceRoutes } from './routes.ts'
@@ -148,7 +148,6 @@ function init () {
     renderer.capabilities.getMaxAnisotropy()
   }
   initTextureState()
-  renderer.domElement.addEventListener('webglcontextrestored', initTextureState)
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.setClearColor(0x000000, 0)
   resizeViewport()
@@ -182,7 +181,7 @@ function init () {
   })
   spaceNav = createNavigation(routes, solarRoutes.system, prepareRoute)
   setupControls()
-  setupEventListeners()
+  setupEventListeners(initTextureState)
   spaceNav.start().then(hideLoadingScreen)
 
   lastFpsTime = performance.now()
@@ -250,7 +249,13 @@ function updateCameraPosition () {
 
 function registerCache () {
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./space-cache.js', { type: 'module' }).catch(() => {
+    navigator.serviceWorker.register('./space-cache.js', { type: 'module', updateViaCache: 'none' }).then(registration => {
+      // Check on a return visit even when the browser defers its automatic
+      // check. Let old tabs finish using their own cache before activation.
+      if (registration.active && !registration.installing && !registration.waiting && navigator.onLine) {
+        return registration.update()
+      }
+    }).catch(() => {
       // Rendering and the normal HTTP cache work without service workers.
     })
   }
@@ -977,7 +982,7 @@ function setupControls () {
   actions.hideTooltip = hideTooltip
 }
 
-function setupEventListeners () {
+function setupEventListeners (initTextureState: () => void) {
   // Keep Space available after a pointer click, while preserving Tab focus.
   document.addEventListener('click', e => {
     if (e.detail > 0 && e.target instanceof Element) e.target.closest('button')?.blur()
@@ -989,11 +994,24 @@ function setupEventListeners () {
 
   document.addEventListener('visibilitychange', () => clock.reset())
 
-  renderer.domElement.addEventListener('webglcontextlost', () => { contextLost = true })
+  renderer.domElement.addEventListener('webglcontextlost', event => {
+    event.preventDefault()
+    contextLost = true
+    // Release idle textures while their original context is still lost.
+    // Disposing their old GPU handles after restoration is invalid in WebGL.
+    surfaces.trim(Infinity)
+    loading.update({ graphicsLost: true })
+  })
   renderer.domElement.addEventListener('webglcontextrestored', () => {
-    contextLost = false
+    // Three has recreated its renderer state. Restart partial texture uploads
+    // at row zero and retain the current camera, selection and quality.
+    initTextureState()
+    uploads.maxTextureSize = renderer.capabilities.maxTextureSize
     uploads.restore()
+    setResolution(true)
     clock.reset()
+    contextLost = false
+    loading.update({ graphicsLost: false })
   })
 
   // The canvas also changes size when the panel is toggled.
@@ -1372,18 +1390,21 @@ function setupPointerControls () {
   }
   canvas.addEventListener('pointercancel', cancelPointer)
   canvas.addEventListener('lostpointercapture', cancelPointer)
-  window.addEventListener('blur', () => {
+  function resetInput () {
     pinch.clear()
     wheel.clear()
     pendingSelection = null
     endDrag()
-  })
+  }
+  window.addEventListener('blur', resetInput)
+  canvas.addEventListener('webglcontextlost', resetInput)
+  canvas.addEventListener('webglcontextrestored', resetInput)
   canvas.addEventListener('pointerleave', hideTooltip)
 
   // Label layers retain their explicit inward target, but outward impulses
   // share the canvas accumulator and its momentum boundary.
   function scroll (e: WheelEvent) {
-    if (!e.deltaY || (e.currentTarget !== canvas && e.deltaY < 0)) return
+    if (contextLost || !e.deltaY || (e.currentTarget !== canvas && e.deltaY < 0)) return
     e.preventDefault()
     wheel.push(e, zoomScope(), e.timeStamp)
   }

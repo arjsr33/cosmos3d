@@ -5,10 +5,32 @@ import assert from 'node:assert/strict'
 import { SpaceRoutes } from '../src/routes.ts'
 import { Stellar } from '../src/stellar.ts'
 import { Exoplanets } from '../src/catalogues/exoplanets.ts'
+import { Color } from 'three'
+import type { AtlasNode } from '../src/atlas.ts'
+import { stellarField } from '../src/stellar-field.ts'
 
 const routes = SpaceRoutes
 const data = Exoplanets
 const hosts = Stellar.catalogue(data)
+
+test('an interrupted star map warmup preserves coordinates, colors and nearest hosts', () => {
+  const local = Stellar.catalogue(data)
+  const sun: AtlasNode = { ...local[0], id: 'Sun', position: [0, 0, Stellar.centerDistance], color: '#ffc776' }
+  const field = stellarField(sun, local)
+  assert.equal(field.prepareSlice(), false)
+  assert.equal(local[local.length - 1].point, undefined)
+  const result = field.finish()
+  assert.equal(field.prepareSlice(), true)
+  assert.equal(result.positions.length, (1 + local.length) * 3)
+  assert.deepEqual(result.positions, Float32Array.from([sun, ...local].flatMap(s => s.position)))
+  assert.deepEqual(result.colors, Float32Array.from([sun, ...local].flatMap(s => new Color(s.color).toArray())))
+  assert.equal(result.systemsNear(sun), field.finish().systemsNear(sun))
+  for (const origin of [sun, local[100]]) {
+    const distance = (p: AtlasNode) => Math.hypot(...p.position.map((n, i) => n - origin.position[i]))
+    const expected = local.filter(s => s !== origin).sort((a, b) => distance(a) - distance(b))
+    assert.deepEqual(result.systemsNear(origin).slice(0, 16), expected.slice(0, 16))
+  }
+})
 
 function near (actual: number, expected: number, tolerance = 1e-8) {
   assert.ok(Math.abs(actual - expected) < tolerance, `${actual} should be near ${expected}`)

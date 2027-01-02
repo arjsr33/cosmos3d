@@ -14,6 +14,7 @@ import * as THREE from 'three'
 import { Stellar } from './stellar.ts'
 import { createBeyond } from './beyond.tsx'
 import { createGalacticMap } from './galaxy.ts'
+import { stellarField } from './stellar-field.ts'
 import { createExosystem } from './extrasolar.ts'
 import { Placement } from './placement.ts'
 
@@ -36,6 +37,8 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
   const home = { name: 'Solar System', position: [0, 0, Stellar.centerDistance], route: solarRoute, color: 0xffc776 } as unknown as AtlasNode
   const { Exoplanets } = catalogues
   const hosts = Stellar.catalogue(Exoplanets)
+  const field = stellarField(home, hosts)
+  galaxy.prepareSlice = field.prepareSlice
   const anchor = new THREE.Vector3(...home.position)
   const localCamera = new THREE.PerspectiveCamera()
   const full = Math.log(158000)
@@ -101,7 +104,7 @@ export function createSpaceflight (routes: Routes, galaxy: Route, solarRoute: Ro
     departing = destination || home
     if (departing !== home) exo.select(null, false)
     focus = departing
-    if (!map) map = createGalacticMap(home, hosts, sky, renderer.getPixelRatio(), beyond.core)
+    if (!map) map = createGalacticMap(field, sky, renderer.getPixelRatio(), beyond.core)
     // Start among real neighbouring hosts. A sparse field (especially
     // near the Galactic centre) needs a wider angle than the Sun does.
     const nearby = hole || (approach && destination)

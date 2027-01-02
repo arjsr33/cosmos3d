@@ -75,6 +75,7 @@ const Sloan = (() => {
           return route
         }
       } as AtlasNode
+      target.point = new THREE.Vector3(...target.position)
       entries.set(key, target)
       return target
     }
@@ -95,7 +96,12 @@ const Sloan = (() => {
         offset += points
         if (filaments.length % 128 === 0) yield
       }
-      Object.assign(world, { clusters, voids, filaments, pointCount: offset, galaxyCount: data.galaxies })
+      // Finish the two display orders in separate preparation slices.
+      yield
+      const byLength = [...filaments].sort((a, b) => b.length - a.length)
+      yield
+      const byRadius = [...voids].sort((a, b) => Number(a.edge > 0) - Number(b.edge > 0) || b.radius - a.radius)
+      Object.assign(world, { clusters, voids, filaments, byLength, byRadius, pointCount: offset, galaxyCount: data.galaxies })
     }
     const index = indexFeatures()
     function expand (id?: string) {
@@ -151,17 +157,8 @@ function createSurveyMap (world: AtlasNode, nearby: AtlasNode, invalidate: ()=>v
   let settle: ReturnType<typeof setTimeout> | undefined
   let enabled = false
   let loading = false, failure = false, filter: Kind = 'scl'
-  function init () {
-    world.route.expand?.()
-    if (world.clusters[0].point) return
-    for (const set of [world.clusters, world.voids, world.filaments]) {
-      for (const item of set) item.point = new THREE.Vector3(...item.position)
-    }
-    world.byLength = [...world.filaments].sort((a, b) => b.length - a.length)
-    world.byRadius = [...world.voids].sort((a, b) => Number(a.edge > 0) - Number(b.edge > 0) || b.radius - a.radius)
-  }
   function prepare (area: AtlasNode) {
-    init()
+    world.route.expand?.()
     if (area === world) return
     area.route.expand?.()
     if (!area.view) {
@@ -278,7 +275,7 @@ function createSurveyMap (world: AtlasNode, nearby: AtlasNode, invalidate: ()=>v
     }
     loading = true
     failure = false
-    init()
+    world.route.expand?.()
     const files = import.meta.glob<string>('/.generated/sloan/*', { eager: true, query: '?url', import: 'default' })
     async function read (name: string) {
       const response = await fetch(files['/.generated/sloan/' + name])

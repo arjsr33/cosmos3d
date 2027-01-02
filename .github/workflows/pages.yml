@@ -40,6 +40,7 @@ jobs:
         run: CHROME="$(command -v google-chrome)" npm run check:browser
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: &release >
+          github.repository == 'arjsr33/cosmos3d' &&
           github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         with:
@@ -69,10 +70,14 @@ jobs:
           test -n "$ENTRY" && test -n "$WORKER_HASH" || exit 1
           for attempt in {1..30}; do
             check="$RANDOM-$attempt"
+            worker="${SITE%/}/space-cache.js"
+            # Probe the same URL as browser registrations on both custom domains.
+            if [[ "$GITHUB_JOB" == deploy ]]; then worker+="?check=$check"; fi
             if curl -fsSL --proto '=https' --max-time 10 "${SITE%/}/?check=$check" -o page.html &&
                grep -Fq "src=\"./$ENTRY\"" page.html &&
-               curl -fsSL --proto '=https' --max-time 10 "${SITE%/}/space-cache.js?check=$check" -o worker.js &&
-               echo "$WORKER_HASH  worker.js" | sha256sum --check --status; then
+               curl -fsS --proto '=https' --max-time 10 "$worker" -D worker.headers -o worker.js &&
+               echo "$WORKER_HASH  worker.js" | sha256sum --check --status &&
+               { [[ "$GITHUB_JOB" == deploy ]] || grep -Eiq '^cache-control:[[:space:]]*no-cache[[:space:]]*$' worker.headers; }; then
               echo "$SITE serves the tested build"
               exit 0
             fi

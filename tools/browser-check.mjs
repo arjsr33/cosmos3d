@@ -125,6 +125,31 @@ async function checkLargeLists (page) {
   console.log('Large list switches kept 20-row batches and preserved moon speeds')
 }
 
+async function checkGraphicsRecovery (page) {
+  const route = page.url()
+  const supported = await page.evaluate(() => {
+    const target = document.querySelector('#spaceCanvas')
+    const extension = target.getContext('webgl2').getExtension('WEBGL_lose_context')
+    if (!extension) return false
+    target.addEventListener('webglcontextlost', () => {
+      window.restoreTestContext = () => extension.restoreContext()
+    }, { once: true })
+    extension.loseContext()
+    return true
+  })
+  if (!supported) return console.log('WEBGL_lose_context unavailable, recovery untested')
+  const status = page.locator('#routeStatus')
+  await status.getByRole('button', { name: 'Reload 3D view' }).waitFor()
+  assert.equal(await status.getByRole('link', { name: 'Text catalogue' }).getAttribute('href'),
+    '?mode=text' + new URL(route).hash)
+  await page.evaluate(() => window.restoreTestContext())
+  await status.waitFor({ state: 'hidden' })
+  await page.waitForFunction(() => !document.querySelector('#spaceCanvas').getContext('webgl2').isContextLost())
+  assert.equal(page.url(), route)
+  assert.equal(await page.evaluate(() => document.querySelector('#spaceCanvas').getContext('webgl2').getError()), 0)
+  console.log('Graphics context loss, accessible recovery links and in-place restoration passed')
+}
+
 async function checkCatalogueCache (browser, url) {
   const page = await browser.newPage()
   try {
@@ -141,6 +166,7 @@ async function checkCatalogueCache (browser, url) {
     }, { names, previous, url })
     await page.goto(url + '?mode=text')
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.ready).updateViaCache), 'none')
     const kept = await page.evaluate(async url => {
       const keys = await caches.keys()
       const cache = await caches.open(keys.find(k => k.startsWith('cosmos3d:' + url + ':')))
@@ -387,6 +413,7 @@ try {
   assert.equal(await page.evaluate(() => document.querySelector('#spaceCanvas').getContext('webgl2').getError()), 0)
   console.log('Direct Titan link, deferred moon labels and return to Saturn passed')
   await checkLargeLists(page)
+  await checkGraphicsRecovery(page)
   // Simulate a complete outage, then recover on a fresh request. The
   // bundled test image is a stand-in only inside this intercepted test.
   const field = /^https:\/\/(?:skyserver\.sdss\.org|alasky(?:bis)?\.cds\.unistra\.fr|irsa\.ipac\.caltech\.edu)\//
